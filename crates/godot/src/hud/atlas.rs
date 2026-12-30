@@ -186,6 +186,22 @@ const EXPLOSION_ITEMS: [(&str, Icon); 2] = [
     ("Gunpowder", Icon::Flat(458)),
 ];
 
+const LUMINOUS_ITEMS: [(&str, Icon); 10] = {
+    use Icon::*;
+    [
+        ("Redstone Torch", Flat(459)),
+        ("Sea Lantern", Block(461, 461)),
+        ("Jack o'Lantern", Block(218, 462)),
+        ("Soul Torch", Flat(463)),
+        ("Soul Lantern", Block(464, 464)),
+        ("Soul Campfire", Block(465, 268)),
+        ("Redstone Lamp", Block(466, 466)),
+        ("Shroomlight", Block(468, 468)),
+        ("Magma Block", Block(469, 469)),
+        ("Crying Obsidian", Block(470, 470)),
+    ]
+};
+
 const fn concat_items() -> [(&'static str, Icon); ITEM_ID_MAX as usize] {
     assert!(
         BASE_ITEMS.len()
@@ -194,6 +210,7 @@ const fn concat_items() -> [(&'static str, Icon); ITEM_ID_MAX as usize] {
             + LEAF_LOOT_ITEMS.len()
             + FIRE_ITEMS.len()
             + EXPLOSION_ITEMS.len()
+            + LUMINOUS_ITEMS.len()
             == ITEM_ID_MAX as usize
     );
     let mut out = [("", Icon::Flat(0)); ITEM_ID_MAX as usize];
@@ -236,6 +253,17 @@ const fn concat_items() -> [(&'static str, Icon); ITEM_ID_MAX as usize] {
             + FIRE_ITEMS.len()
             + p] = EXPLOSION_ITEMS[p];
         p += 1;
+    }
+    let mut q = 0;
+    while q < LUMINOUS_ITEMS.len() {
+        out[BASE_ITEMS.len()
+            + survival::SURVIVAL_ITEMS.len()
+            + GRAVITY_ITEMS.len()
+            + LEAF_LOOT_ITEMS.len()
+            + FIRE_ITEMS.len()
+            + EXPLOSION_ITEMS.len()
+            + q] = LUMINOUS_ITEMS[q];
+        q += 1;
     }
     out
 }

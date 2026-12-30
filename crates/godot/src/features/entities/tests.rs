@@ -546,6 +546,46 @@ fn drop_bob_and_spin_advance_deterministically_with_age_and_phase() {
     assert_eq!(item_fallback_color(ITEM_NETHERRACK), [0.46, 0.21, 0.21]);
     assert_eq!(item_fallback_color(ITEM_TNT), [0.84, 0.22, 0.18]);
     assert_eq!(item_fallback_color(ITEM_GUNPOWDER), [0.44, 0.44, 0.46]);
+    assert_eq!(
+        item_fallback_color(domain::items::ITEM_REDSTONE_TORCH),
+        [0.88, 0.22, 0.18]
+    );
+    assert_eq!(
+        item_fallback_color(domain::items::ITEM_SEA_LANTERN),
+        [0.66, 0.85, 0.82]
+    );
+    assert_eq!(
+        item_fallback_color(domain::items::ITEM_JACK_O_LANTERN),
+        [0.92, 0.56, 0.18]
+    );
+    assert_eq!(
+        item_fallback_color(domain::items::ITEM_SOUL_TORCH),
+        [0.24, 0.84, 0.92]
+    );
+    assert_eq!(
+        item_fallback_color(domain::items::ITEM_SOUL_LANTERN),
+        [0.26, 0.72, 0.84]
+    );
+    assert_eq!(
+        item_fallback_color(domain::items::ITEM_SOUL_CAMPFIRE),
+        [0.34, 0.62, 0.66]
+    );
+    assert_eq!(
+        item_fallback_color(domain::items::ITEM_REDSTONE_LAMP),
+        [0.46, 0.26, 0.20]
+    );
+    assert_eq!(
+        item_fallback_color(domain::items::ITEM_SHROOMLIGHT),
+        [0.92, 0.58, 0.22]
+    );
+    assert_eq!(
+        item_fallback_color(domain::items::ITEM_MAGMA_BLOCK),
+        [0.62, 0.26, 0.14]
+    );
+    assert_eq!(
+        item_fallback_color(domain::items::ITEM_CRYING_OBSIDIAN),
+        [0.32, 0.14, 0.52]
+    );
 
     let initial_yaw = drops.get(id_a).unwrap().1.spin_yaw();
     for _ in 0..10 {

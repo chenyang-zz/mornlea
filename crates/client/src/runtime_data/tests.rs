@@ -26,8 +26,8 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
     use engine::native::contracts::MeshModel;
 
     const WORDS_PER_ROW: usize = (BLOCK_ID_MAX as usize).div_ceil(64);
-    assert_eq!(BLOCK_ID_MAX, 1325);
-    assert_eq!(WORDS_PER_ROW, 21);
+    assert_eq!(BLOCK_ID_MAX, 1386);
+    assert_eq!(WORDS_PER_ROW, 22);
 
     let registry = mesh_registry().unwrap();
     assert_eq!(registry.entries().len(), usize::from(BLOCK_ID_MAX));
@@ -81,7 +81,7 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
         };
         assert_eq!(entry.block_top_raw, expected_top, "top {id}");
     }
-    assert_eq!(waterlogged_count, 444);
+    assert_eq!(waterlogged_count, 462);
 
     assert_eq!(registry.entry(GRASS).unwrap().material, [3, 3, 1, 2, 3, 3]);
     assert_eq!(
@@ -382,7 +382,11 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
                     | BlockId::Fire
                     | BlockId::SoulFire => false,
                     BlockId::Water => !world::is_block_opaque(adj) && !world::is_water(adj),
-                    BlockId::Glass | BlockId::Torch | BlockId::SnowLayer => adj == AIR,
+                    BlockId::Glass
+                    | BlockId::Torch
+                    | BlockId::RedstoneTorch
+                    | BlockId::SoulTorch
+                    | BlockId::SnowLayer => adj == AIR,
                     BlockId::Lava => !world::is_lava(adj) && !world::is_block_opaque(adj),
                     BlockId::Cactus => {
                         block_id(adj) != Some(BlockId::Cactus) && !world::is_block_opaque(adj)
@@ -1287,6 +1291,143 @@ fn mesh_registry_covers_survival_core_blocks_models_emission_and_waterlogging() 
         ("campfire", wl_campfire, 268),
         ("oak_sign", wl_sign, 286),
         ("oak_wall_sign", wl_wall_sign, 286),
+    ] {
+        assert!(registry.is_waterlogged(id), "{label} must be waterlogged");
+        assert_eq!(registry.entry(id).unwrap().model, MeshModel::SubBoxes);
+        let mut blocks = Box::new([0_u16; 110592]);
+        blocks[cell(8, 8, 8)] = id;
+        let view = MeshView {
+            blocks: &blocks,
+            heights_present: &[false; 9],
+            heights: &[[0; 256]; 9],
+            section_origin_y: 0,
+            registry: &registry,
+        };
+        let n = NativeMesh.mesh(&view, &mut scratch, &mut output).unwrap();
+        let block_quads: Vec<_> = output[..n]
+            .iter()
+            .filter(|q| q.material() == expected_mat)
+            .collect();
+        let water_quads: Vec<_> = output[..n].iter().filter(|q| q.material() == 28).collect();
+        assert!(!block_quads.is_empty(), "{label} sub-box quads");
+        assert_eq!(water_quads.len(), 6, "{label} water overlay faces");
+    }
+}
+
+#[test]
+fn mesh_registry_covers_luminous_blocks_models_facing_emission_and_waterlogging() {
+    use domain::blocks::{
+        AIR, BlockState, CRYING_OBSIDIAN, HorizontalFacing, MAGMA_BLOCK, REDSTONE_LAMP,
+        REDSTONE_TORCH, SEA_LANTERN, SHROOMLIGHT, SOUL_TORCH, STONE, TorchMount,
+    };
+    use engine::native::contracts::MeshModel;
+
+    let registry = mesh_registry().unwrap();
+    let words_per_row = usize::from(BLOCK_ID_MAX).div_ceil(64);
+    let vis = registry.visibility();
+    let bit = |id: u16, adj: u16| -> bool {
+        let row = usize::from(id) * words_per_row;
+        let col = usize::from(adj);
+        vis[row + (col >> 6)] & (1_u64 << (col & 63)) != 0
+    };
+
+    for (mount, expected_model) in [
+        (TorchMount::Standing, MeshModel::StandingTorch),
+        (TorchMount::WallPosX, MeshModel::WallTorchPosX),
+        (TorchMount::WallNegX, MeshModel::WallTorchNegX),
+        (TorchMount::WallPosZ, MeshModel::WallTorchPosZ),
+        (TorchMount::WallNegZ, MeshModel::WallTorchNegZ),
+    ] {
+        for (lit, expected_mat, expected_emission) in [(true, [459; 6], 7u8), (false, [460; 6], 0)]
+        {
+            let id = BlockState::redstone_torch(mount, lit).id();
+            let entry = registry.entry(id).unwrap();
+            assert_eq!(
+                entry.material, expected_mat,
+                "redstone torch {mount:?} {lit}"
+            );
+            assert_eq!(entry.emission, expected_emission);
+            assert_eq!(entry.model, expected_model);
+            assert!(!entry.opaque);
+            assert!(bit(id, AIR));
+            assert!(!bit(id, STONE));
+        }
+
+        let soul_id = BlockState::soul_torch(mount).id();
+        let soul = registry.entry(soul_id).unwrap();
+        assert_eq!(soul.material, [463; 6], "soul torch {mount:?}");
+        assert_eq!(soul.emission, 10);
+        assert_eq!(soul.model, expected_model);
+        assert!(!soul.opaque);
+        assert!(bit(soul_id, AIR));
+        assert!(!bit(soul_id, STONE));
+    }
+    assert_eq!(block_collision_box(REDSTONE_TORCH).unwrap(), None);
+    assert_eq!(block_collision_box(SOUL_TORCH).unwrap(), None);
+
+    for (facing, face_idx) in [
+        (HorizontalFacing::West, 0usize),
+        (HorizontalFacing::East, 1),
+        (HorizontalFacing::North, 4),
+        (HorizontalFacing::South, 5),
+    ] {
+        let id = BlockState::jack_o_lantern(facing).id();
+        let mut expected = [219, 219, 218, 218, 219, 219];
+        expected[face_idx] = 462;
+        let entry = registry.entry(id).unwrap();
+        assert_eq!(entry.material, expected, "jack o lantern {facing:?}");
+        assert_eq!(entry.emission, 15);
+        assert!(entry.opaque);
+        assert_eq!(entry.model, MeshModel::Default);
+    }
+
+    for (id, expected_mat, expected_emission) in [
+        (SEA_LANTERN, [461; 6], 15u8),
+        (REDSTONE_LAMP, [466; 6], 0),
+        (BlockState::redstone_lamp(true).id(), [467; 6], 15),
+        (SHROOMLIGHT, [468; 6], 15),
+        (MAGMA_BLOCK, [469; 6], 3),
+        (CRYING_OBSIDIAN, [470; 6], 10),
+    ] {
+        let entry = registry.entry(id).unwrap();
+        assert_eq!(entry.material, expected_mat, "luminous block {id}");
+        assert_eq!(entry.emission, expected_emission, "emission {id}");
+        assert!(entry.opaque, "opaque {id}");
+        assert_eq!(entry.model, MeshModel::Default, "model {id}");
+        assert_eq!(block_collision_box(id).unwrap(), Some(CollisionBox::UNIT));
+    }
+
+    let lit_soul_campfire =
+        BlockState::soul_campfire(HorizontalFacing::North, true, false, false).id();
+    let unlit_soul_campfire =
+        BlockState::soul_campfire(HorizontalFacing::North, false, false, false).id();
+    let wl_soul_campfire =
+        BlockState::soul_campfire(HorizontalFacing::North, false, false, true).id();
+    assert_eq!(
+        registry.entry(lit_soul_campfire).unwrap().material,
+        [268, 268, 268, 465, 268, 268]
+    );
+    assert_eq!(registry.entry(lit_soul_campfire).unwrap().emission, 10);
+    assert_eq!(
+        registry.entry(unlit_soul_campfire).unwrap().material,
+        [268; 6]
+    );
+    assert_eq!(registry.entry(unlit_soul_campfire).unwrap().emission, 0);
+    assert_eq!(
+        registry.entry(lit_soul_campfire).unwrap().model,
+        MeshModel::SubBoxes
+    );
+
+    let wl_soul_lantern = BlockState::soul_lantern(true, true).id();
+    assert_eq!(registry.entry(wl_soul_lantern).unwrap().material, [464; 6]);
+    assert_eq!(registry.entry(wl_soul_lantern).unwrap().emission, 10);
+
+    let mut scratch = MeshScratch::try_new().unwrap();
+    let mut output = [MeshQuad::default(); 256];
+    let cell = |x: usize, y: usize, z: usize| 13 * 4096 + y * 256 + z * 16 + x;
+    for (label, id, expected_mat) in [
+        ("soul_lantern", wl_soul_lantern, 464u16),
+        ("soul_campfire", wl_soul_campfire, 268),
     ] {
         assert!(registry.is_waterlogged(id), "{label} must be waterlogged");
         assert_eq!(registry.entry(id).unwrap().model, MeshModel::SubBoxes);

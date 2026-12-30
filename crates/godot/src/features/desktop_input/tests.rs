@@ -1284,3 +1284,92 @@ fn secondary_interaction_dispatches_flint_and_steel_netherrack_and_water_on_fire
         );
     }
 }
+
+#[test]
+fn secondary_interaction_handles_soul_campfire_and_luminous_placeable_items() {
+    use domain::blocks::{BlockState, HorizontalFacing};
+    use domain::items::{
+        ITEM_BROKEN_IRON_SHOVEL, ITEM_CRYING_OBSIDIAN, ITEM_IRON_SHOVEL, ITEM_JACK_O_LANTERN,
+        ITEM_MAGMA_BLOCK, ITEM_REDSTONE_LAMP, ITEM_REDSTONE_TORCH, ITEM_SEA_LANTERN,
+        ITEM_SHROOMLIGHT, ITEM_SOUL_CAMPFIRE, ITEM_SOUL_LANTERN, ITEM_SOUL_TORCH,
+        ITEM_STONE_SHOVEL,
+    };
+
+    let l = look();
+    let lit_soul_campfire =
+        BlockState::soul_campfire(HorizontalFacing::North, true, false, false).id();
+    let unlit_soul_campfire =
+        BlockState::soul_campfire(HorizontalFacing::North, false, false, false).id();
+
+    for shovel in [ITEM_STONE_SHOVEL, ITEM_IRON_SHOVEL] {
+        assert_eq!(
+            resolve_secondary_use(&SecondaryUseContext {
+                look: l,
+                sneaking: false,
+                selected_slot: 0,
+                selected_stack: stack(shovel),
+                hunger: 20,
+                target: target_block(lit_soul_campfire),
+            }),
+            SecondaryUseOutcome::Intent(ClientIntent::ToggleDoor(l))
+        );
+    }
+    for (target, held, sneaking) in [
+        (unlit_soul_campfire, ITEM_IRON_SHOVEL, false),
+        (lit_soul_campfire, ITEM_BROKEN_IRON_SHOVEL, false),
+        (lit_soul_campfire, ITEM_IRON_SHOVEL, true),
+    ] {
+        assert_eq!(
+            resolve_secondary_use(&SecondaryUseContext {
+                look: l,
+                sneaking,
+                selected_slot: 0,
+                selected_stack: stack(held),
+                hunger: 20,
+                target: target_block(target),
+            }),
+            SecondaryUseOutcome::Pass
+        );
+    }
+    assert_eq!(
+        resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 1,
+            selected_stack: stack(ITEM_FLINT_AND_STEEL),
+            hunger: 20,
+            target: target_block(unlit_soul_campfire),
+        }),
+        SecondaryUseOutcome::Intent(ClientIntent::PlaceBlock(
+            PlacementIntent::try_new(l, 1).expect("placement")
+        ))
+    );
+
+    for item in [
+        ITEM_REDSTONE_TORCH,
+        ITEM_SEA_LANTERN,
+        ITEM_JACK_O_LANTERN,
+        ITEM_SOUL_TORCH,
+        ITEM_SOUL_LANTERN,
+        ITEM_SOUL_CAMPFIRE,
+        ITEM_REDSTONE_LAMP,
+        ITEM_SHROOMLIGHT,
+        ITEM_MAGMA_BLOCK,
+        ITEM_CRYING_OBSIDIAN,
+    ] {
+        assert_eq!(
+            resolve_secondary_use(&SecondaryUseContext {
+                look: l,
+                sneaking: false,
+                selected_slot: 2,
+                selected_stack: stack(item),
+                hunger: 20,
+                target: target_block(STONE),
+            }),
+            SecondaryUseOutcome::Intent(ClientIntent::PlaceBlock(
+                PlacementIntent::try_new(l, 2).expect("placement")
+            )),
+            "luminous item {item} must be placeable"
+        );
+    }
+}

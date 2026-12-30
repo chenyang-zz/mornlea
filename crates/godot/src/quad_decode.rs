@@ -33,6 +33,9 @@ pub(crate) const FARMLAND_MATERIAL_FIRST: u16 = 29;
 #[cfg(test)]
 pub(crate) const FARMLAND_MATERIAL_LAST: u16 = 30;
 pub(crate) const TORCH_MATERIAL: u16 = 59;
+pub(crate) const REDSTONE_TORCH_MATERIAL: u16 = 459;
+pub(crate) const REDSTONE_TORCH_OFF_MATERIAL: u16 = 460;
+pub(crate) const SOUL_TORCH_MATERIAL: u16 = 463;
 #[cfg(test)]
 pub(crate) const BED_MATERIAL_FIRST: u16 = 60;
 #[cfg(test)]
@@ -57,6 +60,9 @@ pub(crate) fn plant_material(material: u16) -> bool {
 pub(crate) fn corner_height_material(material: u16) -> bool {
     (FARMLAND_MATERIAL_FIRST..=FARMLAND_MATERIAL_LAST).contains(&material)
         || material == TORCH_MATERIAL
+        || material == REDSTONE_TORCH_MATERIAL
+        || material == REDSTONE_TORCH_OFF_MATERIAL
+        || material == SOUL_TORCH_MATERIAL
         || (BED_MATERIAL_FIRST..=BED_MATERIAL_LAST).contains(&material)
 }
 
@@ -65,6 +71,9 @@ pub(crate) fn cutout_material(material: u16) -> bool {
         || (CUTOUT_MATERIAL_LEAVES_FIRST..=CUTOUT_MATERIAL_LEAVES_LAST).contains(&material)
         || material == CUTOUT_MATERIAL_GLASS
         || material == TORCH_MATERIAL
+        || material == REDSTONE_TORCH_MATERIAL
+        || material == REDSTONE_TORCH_OFF_MATERIAL
+        || material == SOUL_TORCH_MATERIAL
         || (CUTOUT_MATERIAL_ARCH_FIRST..=CUTOUT_MATERIAL_ARCH_LAST).contains(&material)
         || plant_material(material)
 }

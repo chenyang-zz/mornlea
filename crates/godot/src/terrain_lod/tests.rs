@@ -489,6 +489,84 @@ fn extended_block_states_match_their_default_block_tints() {
         );
     }
     assert_eq!(block_tint_rgb(blocks::TNT), [0.84, 0.22, 0.18]);
+    assert_eq!(
+        block_atlas_layer(blocks::REDSTONE_TORCH, LodFace::Top),
+        Some(459)
+    );
+    assert_eq!(
+        block_atlas_layer(
+            BlockState::redstone_torch(blocks::TorchMount::WallPosX, false).id(),
+            LodFace::Top
+        ),
+        Some(460)
+    );
+    assert_eq!(
+        block_atlas_layer(blocks::SEA_LANTERN, LodFace::Top),
+        Some(461)
+    );
+    let jack_north = BlockState::jack_o_lantern(HorizontalFacing::North).id();
+    assert_eq!(block_atlas_layer(jack_north, LodFace::Top), Some(218));
+    assert_eq!(block_atlas_layer(jack_north, LodFace::NegZ), Some(462));
+    assert_eq!(block_atlas_layer(jack_north, LodFace::PosZ), Some(219));
+    assert_eq!(
+        block_atlas_layer(blocks::SOUL_TORCH, LodFace::PosX),
+        Some(463)
+    );
+    assert_eq!(
+        block_atlas_layer(blocks::SOUL_LANTERN, LodFace::Top),
+        Some(464)
+    );
+    assert_eq!(
+        block_atlas_layer(blocks::SOUL_CAMPFIRE, LodFace::Top),
+        Some(465)
+    );
+    assert_eq!(
+        block_atlas_layer(blocks::SOUL_CAMPFIRE, LodFace::PosX),
+        Some(268)
+    );
+    assert_eq!(
+        block_atlas_layer(
+            BlockState::soul_campfire(HorizontalFacing::North, false, false, false).id(),
+            LodFace::Top
+        ),
+        Some(268)
+    );
+    assert_eq!(
+        block_atlas_layer(blocks::REDSTONE_LAMP, LodFace::Top),
+        Some(466)
+    );
+    assert_eq!(
+        block_atlas_layer(BlockState::redstone_lamp(true).id(), LodFace::Top),
+        Some(467)
+    );
+    assert_eq!(
+        block_atlas_layer(blocks::SHROOMLIGHT, LodFace::Top),
+        Some(468)
+    );
+    assert_eq!(
+        block_atlas_layer(blocks::MAGMA_BLOCK, LodFace::Top),
+        Some(469)
+    );
+    assert_eq!(
+        block_atlas_layer(blocks::CRYING_OBSIDIAN, LodFace::Top),
+        Some(470)
+    );
+    assert_ne!(
+        block_tint_rgb(blocks::SOUL_TORCH),
+        block_tint_rgb(blocks::REDSTONE_TORCH)
+    );
+    assert_ne!(
+        block_tint_rgb(blocks::SEA_LANTERN),
+        block_tint_rgb(blocks::SHROOMLIGHT)
+    );
+    assert_ne!(
+        block_tint_rgb(blocks::MAGMA_BLOCK),
+        block_tint_rgb(blocks::CRYING_OBSIDIAN)
+    );
+    assert_eq!(
+        block_tint_rgb(BlockState::redstone_lamp(true).id()),
+        block_tint_rgb(blocks::REDSTONE_LAMP)
+    );
     assert_ne!(
         block_tint_rgb(blocks::SOUL_FIRE),
         block_tint_rgb(blocks::FIRE)

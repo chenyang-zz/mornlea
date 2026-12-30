@@ -492,7 +492,9 @@ fn registered_label_boundary_pins() {
 #[test]
 fn registered_non_collision_targets_keep_their_labels() {
     use domain::blocks::{
-        BASALT, BLUE_ICE, BlockState, FIRE, NETHERRACK, OBSIDIAN, SOUL_FIRE, SOUL_SOIL, TNT,
+        BASALT, BLUE_ICE, BlockState, CRYING_OBSIDIAN, FIRE, JACK_O_LANTERN, MAGMA_BLOCK,
+        NETHERRACK, OBSIDIAN, REDSTONE_LAMP, REDSTONE_TORCH, SEA_LANTERN, SHROOMLIGHT,
+        SOUL_CAMPFIRE, SOUL_FIRE, SOUL_LANTERN, SOUL_SOIL, SOUL_TORCH, TNT,
     };
 
     for block in [
@@ -509,6 +511,16 @@ fn registered_non_collision_targets_keep_their_labels() {
         SOUL_FIRE,
         NETHERRACK,
         TNT,
+        REDSTONE_TORCH,
+        SEA_LANTERN,
+        JACK_O_LANTERN,
+        SOUL_TORCH,
+        SOUL_LANTERN,
+        SOUL_CAMPFIRE,
+        REDSTONE_LAMP,
+        SHROOMLIGHT,
+        MAGMA_BLOCK,
+        CRYING_OBSIDIAN,
     ] {
         let mut provider = admitted_mirror(EPOCH);
         load(&mut provider, Dimension::OVERWORLD, block);

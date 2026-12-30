@@ -1,7 +1,7 @@
 mod survival;
 
 #[cfg(test)]
-pub(crate) const BASE_LAYER_COUNT: usize = 459;
+pub(crate) const BASE_LAYER_COUNT: usize = 471;
 pub(crate) const TILE_SIDE: usize = 16;
 pub(crate) const LEVEL0_BYTES: usize = TILE_SIDE * TILE_SIDE * 4;
 pub(crate) const LAYER_BYTES: usize = (16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1) * 4;
@@ -333,12 +333,28 @@ const EXPLOSION_SLOTS: [SlotDef; 4] = [
     slot("gunpowder", 458, Any, MaxAlpha),
 ];
 
+const LUMINOUS_SLOTS: [SlotDef; 12] = [
+    slot("redstone_torch", 459, Cutout, MaxAlpha),
+    slot("redstone_torch_off", 460, Cutout, MaxAlpha),
+    slot("sea_lantern", 461, Opaque, BoxAverage),
+    slot("jack_o_lantern", 462, Opaque, BoxAverage),
+    slot("soul_torch", 463, Cutout, MaxAlpha),
+    slot("soul_lantern", 464, Opaque, BoxAverage),
+    slot("soul_campfire_log_lit", 465, Opaque, BoxAverage),
+    slot("redstone_lamp", 466, Opaque, BoxAverage),
+    slot("redstone_lamp_on", 467, Opaque, BoxAverage),
+    slot("shroomlight", 468, Opaque, BoxAverage),
+    slot("magma_block", 469, Opaque, BoxAverage),
+    slot("crying_obsidian", 470, Opaque, BoxAverage),
+];
+
 const TOTAL_SLOT_COUNT: usize = BASE_SLOTS.len()
     + survival::SURVIVAL_SLOTS.len()
     + GRAVITY_SLOTS.len()
     + LEAF_LOOT_SLOTS.len()
     + FIRE_SLOTS.len()
-    + EXPLOSION_SLOTS.len();
+    + EXPLOSION_SLOTS.len()
+    + LUMINOUS_SLOTS.len();
 
 const fn merge_slots() -> [SlotDef; TOTAL_SLOT_COUNT] {
     let mut out = [BASE_SLOTS[0]; TOTAL_SLOT_COUNT];
@@ -381,6 +397,17 @@ const fn merge_slots() -> [SlotDef; TOTAL_SLOT_COUNT] {
             + FIRE_SLOTS.len()
             + p] = EXPLOSION_SLOTS[p];
         p += 1;
+    }
+    let mut q = 0;
+    while q < LUMINOUS_SLOTS.len() {
+        out[BASE_SLOTS.len()
+            + survival::SURVIVAL_SLOTS.len()
+            + GRAVITY_SLOTS.len()
+            + LEAF_LOOT_SLOTS.len()
+            + FIRE_SLOTS.len()
+            + EXPLOSION_SLOTS.len()
+            + q] = LUMINOUS_SLOTS[q];
+        q += 1;
     }
     out
 }

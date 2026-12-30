@@ -1,4 +1,13 @@
-use domain::blocks::{BedPart, BlockId, BlockState, DyeColor, Facing6};
+use domain::blocks::{BedPart, BlockId, BlockState, DyeColor, Facing6, HorizontalFacing};
+
+const fn horizontal_face_index(facing: HorizontalFacing) -> usize {
+    match facing {
+        HorizontalFacing::West => 0,
+        HorizontalFacing::East => 1,
+        HorizontalFacing::North => 4,
+        HorizontalFacing::South => 5,
+    }
+}
 
 const fn facing6_face_index(facing: Facing6) -> usize {
     match facing {
@@ -79,6 +88,41 @@ pub(super) const fn survival_block_material(state: BlockState) -> Option<[u16; 6
             [282, 282, 283, top, 282, 282]
         }
         BlockId::OakSign | BlockId::OakWallSign => [286; 6],
+        BlockId::RedstoneTorch => {
+            if matches!(state.lit(), Some(true)) {
+                [459; 6]
+            } else {
+                [460; 6]
+            }
+        }
+        BlockId::SeaLantern => [461; 6],
+        BlockId::JackOLantern => {
+            let Some(facing) = state.facing() else {
+                unreachable!()
+            };
+            let mut faces = [219, 219, 218, 218, 219, 219];
+            faces[horizontal_face_index(facing)] = 462;
+            faces
+        }
+        BlockId::SoulTorch => [463; 6],
+        BlockId::SoulLantern => [464; 6],
+        BlockId::SoulCampfire => {
+            if matches!(state.lit(), Some(true)) {
+                [268, 268, 268, 465, 268, 268]
+            } else {
+                [268; 6]
+            }
+        }
+        BlockId::RedstoneLamp => {
+            if matches!(state.lit(), Some(true)) {
+                [467; 6]
+            } else {
+                [466; 6]
+            }
+        }
+        BlockId::Shroomlight => [468; 6],
+        BlockId::MagmaBlock => [469; 6],
+        BlockId::CryingObsidian => [470; 6],
         _ => return None,
     })
 }
