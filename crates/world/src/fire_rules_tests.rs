@@ -240,13 +240,13 @@ fn soul_fire_infiniburn_and_resolution_rules_match_horizon() {
         .unwrap()
         .id();
 
-    assert!(!is_valid_fire_location([AIR; 6]));
-    assert!(!is_valid_fire_location([STONE; 6]));
-    assert!(!is_valid_fire_location([
+    assert!(!has_flammable_neighbor([AIR; 6]));
+    assert!(!has_flammable_neighbor([STONE; 6]));
+    assert!(!has_flammable_neighbor([
         CHEST, WORKBENCH, AIR, AIR, AIR, AIR
     ]));
-    assert!(!is_valid_fire_location([wl_fence, AIR, AIR, AIR, AIR, AIR]));
-    assert!(is_valid_fire_location([
+    assert!(!has_flammable_neighbor([wl_fence, AIR, AIR, AIR, AIR, AIR]));
+    assert!(has_flammable_neighbor([
         AIR, AIR, OAK_PLANKS, AIR, AIR, AIR
     ]));
 

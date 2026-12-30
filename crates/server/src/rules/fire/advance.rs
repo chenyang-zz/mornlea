@@ -174,58 +174,67 @@ fn extinguish_self(
     schedule.cancel(dim, pos);
 }
 
-#[allow(clippy::too_many_arguments)]
-fn check_burn_out(
-    ctx: &mut TickContext<'_>,
-    env: &EnvironmentState,
+struct FireStepCell<'a> {
+    env: &'a EnvironmentState,
     tick: u64,
-    schedule: &mut FireSchedule,
     dim: Dimension,
     pos: BlockPos,
     height: DimensionHeight,
-    new_age: u8,
+    age: u8,
     raining: bool,
     increased_burnout: bool,
+}
+
+fn check_burn_out(
+    ctx: &mut TickContext<'_>,
+    schedule: &mut FireSchedule,
+    cell: &FireStepCell<'_>,
     report: &mut PhaseReport,
 ) {
-    let extra = if increased_burnout { 50u64 } else { 0u64 };
+    let extra = if cell.increased_burnout { 50u64 } else { 0u64 };
     for (face_idx, (face, base_chance)) in BURN_FACES.into_iter().enumerate() {
         let chance = base_chance - extra;
         let (dx, dy, dz) = face.offset();
-        let Some(target) = offset_logical(pos, dx, dy, dz, height) else {
+        let Some(target) = offset_logical(cell.pos, dx, dy, dz, cell.height) else {
             continue;
         };
-        let Some(target_obs) = ctx.read().observation(dim, target) else {
+        let Some(target_obs) = ctx.read().observation(cell.dim, target) else {
             continue;
         };
         let burn_odds = u64::from(world::flammability(target_obs.block).burn_odds);
         if burn_odds == 0 {
             continue;
         }
-        let roll_burn = roll(env.seed, tick, dim, pos, FIRE_BURN_SALT ^ (face_idx as u64));
+        let roll_burn = roll(
+            cell.env.seed,
+            cell.tick,
+            cell.dim,
+            cell.pos,
+            FIRE_BURN_SALT ^ (face_idx as u64),
+        );
         if (roll_burn % chance) >= burn_odds {
             continue;
         }
         let roll_replace = roll(
-            env.seed,
-            tick,
-            dim,
-            pos,
+            cell.env.seed,
+            cell.tick,
+            cell.dim,
+            cell.pos,
             FIRE_BURN_REPLACE_SALT ^ (face_idx as u64),
         );
-        let can_replace_with_fire = (roll_replace % u64::from(new_age + 10)) < 5
-            && !(raining && is_raining_at(&ctx.read(), dim, target));
+        let can_replace_with_fire = (roll_replace % u64::from(cell.age + 10)) < 5
+            && !(cell.raining && is_raining_at(&ctx.read(), cell.dim, target));
         if can_replace_with_fire {
-            let spread_age = (new_age + (((roll_replace >> 16) % 5) as u8 / 4)).min(15);
+            let spread_age = (cell.age + (((roll_replace >> 16) % 5) as u8 / 4)).min(15);
             let (t_below, t_neighbors) =
-                sample_below_and_neighbors(&ctx.read(), dim, target, height);
+                sample_below_and_neighbors(&ctx.read(), cell.dim, target, cell.height);
             let next = world::resolve_fire_block_with_age(t_below, t_neighbors, spread_age)
                 .unwrap_or_else(|| BlockState::fire(spread_age).expect("valid fire age").id());
             if write_fire(ctx, target_obs, next) {
                 report.applied += 1;
                 if block_id(next) == Some(BlockId::Fire) {
-                    let delay = fire_tick_delay(env.seed, tick, dim, target);
-                    schedule.enqueue_if_absent(dim, target, tick.saturating_add(delay));
+                    let delay = fire_tick_delay(cell.env.seed, cell.tick, cell.dim, target);
+                    schedule.enqueue_if_absent(cell.dim, target, cell.tick.saturating_add(delay));
                 }
             }
         } else if write_fire(ctx, target_obs, AIR) {
@@ -234,21 +243,13 @@ fn check_burn_out(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn spread_fire(
     ctx: &mut TickContext<'_>,
-    env: &EnvironmentState,
-    tick: u64,
     schedule: &mut FireSchedule,
-    dim: Dimension,
-    pos: BlockPos,
-    height: DimensionHeight,
-    new_age: u8,
-    raining: bool,
-    increased_burnout: bool,
+    cell: &FireStepCell<'_>,
     report: &mut PhaseReport,
 ) {
-    let difficulty = i32::from(env.difficulty);
+    let difficulty = i32::from(cell.env.difficulty);
     for xx in -1..=1 {
         for zz in -1..=1 {
             for yy in -1..=4 {
@@ -256,45 +257,51 @@ fn spread_fire(
                     continue;
                 }
                 let rate = 100u64 + if yy > 1 { ((yy - 1) as u64) * 100 } else { 0 };
-                let Some(test) = offset_logical(pos, xx, yy, zz, height) else {
+                let Some(test) = offset_logical(cell.pos, xx, yy, zz, cell.height) else {
                     continue;
                 };
-                let Some(test_obs) = ctx.read().observation(dim, test) else {
+                let Some(test_obs) = ctx.read().observation(cell.dim, test) else {
                     continue;
                 };
                 if test_obs.block != AIR {
                     continue;
                 }
-                let ignite = max_ignite_odds(&ctx.read(), dim, test, height);
+                let ignite = max_ignite_odds(&ctx.read(), cell.dim, test, cell.height);
                 if ignite == 0 {
                     continue;
                 }
                 let mut odds =
-                    (i32::from(ignite) + 40 + difficulty * 7) / (i32::from(new_age) + 30);
-                if increased_burnout {
+                    (i32::from(ignite) + 40 + difficulty * 7) / (i32::from(cell.age) + 30);
+                if cell.increased_burnout {
                     odds /= 2;
                 }
                 if odds <= 0 {
                     continue;
                 }
                 let tag = ((xx + 1) as u64) | (((zz + 1) as u64) << 4) | (((yy + 1) as u64) << 8);
-                let roll_spread = roll(env.seed, tick, dim, pos, FIRE_SPREAD_SALT ^ tag);
+                let roll_spread = roll(
+                    cell.env.seed,
+                    cell.tick,
+                    cell.dim,
+                    cell.pos,
+                    FIRE_SPREAD_SALT ^ tag,
+                );
                 if ((roll_spread % rate) as i32) > odds
-                    || (raining && fire_near_rain(&ctx.read(), dim, test))
+                    || (cell.raining && fire_near_rain(&ctx.read(), cell.dim, test))
                 {
                     continue;
                 }
-                let spread_age = (new_age + (((roll_spread >> 16) % 5) as u8 / 4)).min(15);
+                let spread_age = (cell.age + (((roll_spread >> 16) % 5) as u8 / 4)).min(15);
                 let (test_below, test_neighbors) =
-                    sample_below_and_neighbors(&ctx.read(), dim, test, height);
+                    sample_below_and_neighbors(&ctx.read(), cell.dim, test, cell.height);
                 if let Some(next) =
                     world::resolve_fire_block_with_age(test_below, test_neighbors, spread_age)
                     && write_fire(ctx, test_obs, next)
                 {
                     report.applied += 1;
                     if block_id(next) == Some(BlockId::Fire) {
-                        let delay = fire_tick_delay(env.seed, tick, dim, test);
-                        schedule.enqueue_if_absent(dim, test, tick.saturating_add(delay));
+                        let delay = fire_tick_delay(cell.env.seed, cell.tick, cell.dim, test);
+                        schedule.enqueue_if_absent(cell.dim, test, cell.tick.saturating_add(delay));
                     }
                 }
             }
@@ -302,7 +309,6 @@ fn spread_fire(
     }
 }
 
-/// Advances scheduled regular fire ticks matching Horizon `FireBlock.tick`.
 pub fn advance(
     ctx: &mut TickContext<'_>,
     tick: u64,
@@ -384,7 +390,7 @@ pub fn advance(
         }
 
         if !infini {
-            if !world::is_valid_fire_location(neighbors) {
+            if !world::has_flammable_neighbor(neighbors) {
                 if !world::is_face_sturdy(below, SupportFace::Up, SupportType::Full) || new_age > 3
                 {
                     extinguish_self(ctx, schedule, dim, pos, &mut report);
@@ -405,32 +411,18 @@ pub fn advance(
             .read()
             .biome(dim, pos)
             .is_some_and(world::is_increased_fire_burnout_biome);
-        check_burn_out(
-            ctx,
-            &env,
+        let cell = FireStepCell {
+            env: &env,
             tick,
-            schedule,
             dim,
             pos,
             height,
-            new_age,
+            age: new_age,
             raining,
             increased_burnout,
-            &mut report,
-        );
-        spread_fire(
-            ctx,
-            &env,
-            tick,
-            schedule,
-            dim,
-            pos,
-            height,
-            new_age,
-            raining,
-            increased_burnout,
-            &mut report,
-        );
+        };
+        check_burn_out(ctx, schedule, &cell, &mut report);
+        spread_fire(ctx, schedule, &cell, &mut report);
     }
     Ok(report)
 }

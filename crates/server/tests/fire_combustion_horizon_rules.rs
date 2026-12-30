@@ -386,10 +386,8 @@ fn install_active_player(
 ) -> SessionKey {
     let session = admit_session(state, tag, "Player");
     let mut ctx = TickContext::restage_full(state);
-    ctx.stage(RuleEffect::Environment(env_with(
-        42, 0, weather, /* random_attempts */ 0,
-    )))
-    .expect("env");
+    ctx.stage(RuleEffect::Environment(env_with(42, 0, weather, 0)))
+        .expect("env");
     ctx.stage(RuleEffect::Actor(player_actor(
         session, dimension, position, look, 20.0,
     )))
@@ -471,7 +469,6 @@ fn flint_and_steel_crafting_and_slash_commands() {
     assert_eq!(inv.slots[0], expected);
     assert_eq!(inv.slots[1], stack(ITEM_NETHERRACK, 8));
 
-    // Place netherrack via item_placement and mine it with pickaxe vs bare hand.
     let mut ctx = TickContext::restage_full(&mut state);
     let actor = ActorKey::Player(session);
     let eye = [4.5, 64.0 + domain::mining::DEFAULT_EYE_HEIGHT, 4.5];
@@ -491,7 +488,6 @@ fn flint_and_steel_crafting_and_slash_commands() {
     ctx.transaction().try_place(resolved).expect("commit place");
     assert_eq!(ctx.read().block(OVERWORLD, placed_pos), Some(NETHERRACK));
 
-    // Bare hand breaks netherrack without drop (requires pickaxe).
     let mine_look = look_at(eye, [6.5, 64.5, 4.5]);
     ctx.stage(RuleEffect::Actor(player_actor(
         session,
@@ -514,7 +510,6 @@ fn flint_and_steel_crafting_and_slash_commands() {
             .is_empty()
     );
 
-    // Stone pickaxe drops ITEM_NETHERRACK.
     set_block(&mut ctx, OVERWORLD, placed_pos, NETHERRACK);
     bare_inv.slots[0] = stack(ITEM_STONE_PICKAXE, 1);
     ctx.preload_inventory(actor, bare_inv);
@@ -591,7 +586,6 @@ fn flint_and_steel_lights_fire_soul_fire_and_campfires_with_durability_wear() {
         Ok(())
     };
 
-    // 1. Light regular Fire(0) on sturdy stone floor -> durability 64 -> 63.
     place_at(&mut ctx, [4.5, 64.0, 4.5], [6.5, 64.0, 4.5], false).expect("light on stone");
     assert_eq!(
         ctx.read().block(OVERWORLD, BlockPos::new(6, 64, 4)),
@@ -602,7 +596,6 @@ fn flint_and_steel_lights_fire_soul_fire_and_campfires_with_durability_wear() {
         63
     );
 
-    // Occupied (water-filled) target cell refuses without wearing durability.
     let occ_err = place_at(&mut ctx, [2.5, 64.0, 6.5], [4.5, 64.0, 6.5], false);
     assert_eq!(occ_err, Err(RuleReject::Wire(RejectReason::Occupied)));
     assert_eq!(
@@ -610,7 +603,6 @@ fn flint_and_steel_lights_fire_soul_fire_and_campfires_with_durability_wear() {
         63
     );
 
-    // 2. Light Fire(0) on side of floating flammable planks (air underneath) -> durability 63 -> 62.
     place_at(&mut ctx, [6.5, 64.0, 4.5], [8.0, 66.5, 4.5], false)
         .expect("light floating plank side");
     assert_eq!(
@@ -622,7 +614,6 @@ fn flint_and_steel_lights_fire_soul_fire_and_campfires_with_durability_wear() {
         62
     );
 
-    // Floating non-flammable stone side refuses with InvalidBlock.
     let invalid_err = place_at(&mut ctx, [6.5, 64.0, 6.5], [8.0, 66.5, 6.5], false);
     assert_eq!(
         invalid_err,
@@ -633,7 +624,6 @@ fn flint_and_steel_lights_fire_soul_fire_and_campfires_with_durability_wear() {
         62
     );
 
-    // 3. Light SoulFire on SoulSoil -> durability 62 -> 61.
     place_at(&mut ctx, [4.5, 64.0, 6.5], [6.5, 64.0, 6.5], false).expect("light soul fire");
     assert_eq!(
         ctx.read().block(OVERWORLD, BlockPos::new(6, 64, 6)),
@@ -644,7 +634,6 @@ fn flint_and_steel_lights_fire_soul_fire_and_campfires_with_durability_wear() {
         61
     );
 
-    // 4. Relight unlit dry Campfire -> lit=true, durability 61 -> 60.
     place_at(&mut ctx, [6.5, 64.0, 6.5], [6.5, 64.3, 8.5], false).expect("relight campfire");
     let relit =
         state_of(ctx.read().block(OVERWORLD, unlit_dry_camp).expect("camp")).expect("state");
@@ -655,7 +644,6 @@ fn flint_and_steel_lights_fire_soul_fire_and_campfires_with_durability_wear() {
         60
     );
 
-    // 5. Refuse waterlogged unlit campfire (top face) -> remains unlit, durability stays 60.
     let wet_err = place_at(&mut ctx, [4.5, 64.0, 6.5], [4.5, 64.4375, 8.5], false);
     assert_eq!(wet_err, Err(RuleReject::Wire(RejectReason::InvalidBlock)));
     let still_wet =
@@ -667,7 +655,6 @@ fn flint_and_steel_lights_fire_soul_fire_and_campfires_with_durability_wear() {
         60
     );
 
-    // 6. Sneaking past unlit dry campfire lights fire on the floor beside it while leaving campfire unlit.
     place_at(&mut ctx, [2.5, 64.0, 6.5], [2.5, 64.2, 8.0], true).expect("sneak past campfire");
     assert_eq!(
         ctx.read().block(OVERWORLD, BlockPos::new(2, 64, 7)),
@@ -681,7 +668,6 @@ fn flint_and_steel_lights_fire_soul_fire_and_campfires_with_durability_wear() {
         59
     );
 
-    // 7. Durability 1 -> 0 clears the slot cleanly to empty.
     let mut last_use_inv = *ctx.read().inventory(actor).expect("inv");
     last_use_inv.slots[0] = ItemStack {
         item: ITEM_FLINT_AND_STEEL,
@@ -702,7 +688,6 @@ fn flint_and_steel_lights_fire_soul_fire_and_campfires_with_durability_wear() {
 
 #[test]
 fn fire_ages_spreads_burns_flammables_zero_drops_and_spares_waterlogged_and_stone() {
-    // Part A: isolated fire on stone ages and extinguishes cleanly after age > 3 through full ticks.
     let mut iso_state = authority(42);
     let mut iso_cells = build_floor(0, 15, 0, 15, 63, STONE);
     let iso_fire = BlockPos::new(8, 64, 8);
@@ -747,8 +732,6 @@ fn fire_ages_spreads_burns_flammables_zero_drops_and_spares_waterlogged_and_ston
         "isolated fire on non-infiniburn stone with no flammable neighbors must extinguish after age > 3"
     );
 
-    // Part B: fire on netherrack spreads across planks/wool/leaves/carpet/flowers/logs and burns them
-    // with zero item drops, while waterlogged wood blocks, stone, and glass remain untouched.
     let mut state = authority(17);
     let mut cells = build_floor(0, 15, 0, 15, 63, STONE);
     let netherrack_pos = BlockPos::new(7, 63, 7);
@@ -789,8 +772,6 @@ fn fire_ages_spreads_burns_flammables_zero_drops_and_spares_waterlogged_and_ston
     .with_waterlogged(true)
     .expect("wl stairs")
     .id();
-    // Place waterlogged wood blocks recessed in the floor (y=63) so water cannot flood
-    // sideways into fire_origin, while fire at y=64 directly checks them for burnout and ignition.
     let immune_positions = [
         (BlockPos::new(6, 63, 7), wl_slab),
         (BlockPos::new(7, 63, 6), wl_fence),
@@ -867,7 +848,6 @@ fn fire_ages_spreads_burns_flammables_zero_drops_and_spares_waterlogged_and_ston
 
 #[test]
 fn permanent_burn_bases_netherrack_and_soul_fire_semantics() {
-    // 1. Fire on Netherrack in Overworld survives past age 15 AND rain, while still spreading to wood.
     let mut ow_state = authority(23);
     let mut ow_cells = build_floor(0, 15, 0, 15, 63, STONE);
     let nr = BlockPos::new(7, 63, 7);
@@ -909,7 +889,6 @@ fn permanent_burn_bases_netherrack_and_soul_fire_semantics() {
         "infiniburn netherrack fire must still burn adjacent wood"
     );
 
-    // 2. Fire on Netherrack in Depths survives past age 15.
     let mut dep_state = authority(29);
     let mut dep_cells = build_floor(0, 15, 0, 15, 63, STONE);
     dep_cells.retain(|(p, _)| *p != nr);
@@ -938,7 +917,6 @@ fn permanent_burn_bases_netherrack_and_soul_fire_semantics() {
     assert_eq!(dep_fire_state.block(), BlockId::Fire);
     assert_eq!(dep_fire_state.age(), Some(15));
 
-    // 3. SoulFire on SoulSoil survives long rain ticks without spreading to or burning adjacent wood.
     let mut soul_state = authority(31);
     let mut soul_cells = build_floor(0, 15, 0, 15, 63, STONE);
     let soul_base = BlockPos::new(7, 63, 7);
@@ -982,7 +960,6 @@ fn permanent_burn_bases_netherrack_and_soul_fire_semantics() {
         );
     }
 
-    // 4. SoulFire deals 2.0 contact damage vs Fire 1.0, and grants FIRE_HEAT_BONUS_C warmth.
     for (fire_block, expected_health) in [(FIRE, 19.0_f32), (SOUL_FIRE, 18.0_f32)] {
         let mut dmg_auth = authority(5);
         let session = admit_session(&mut dmg_auth, 1, "Victim");
@@ -1032,7 +1009,6 @@ fn permanent_burn_bases_netherrack_and_soul_fire_semantics() {
         );
     }
 
-    // 5. Breaking SoulSoil clears SoulFire; placing SoulSoil under Fire converts to SoulFire.
     let mut conv_auth = authority(37);
     let mut ctx = TickContext::harness_full(&mut conv_auth);
     ctx.stage(RuleEffect::Environment(env_with(37, 1, Weather::Clear, 0)))
@@ -1077,7 +1053,6 @@ fn permanent_burn_bases_netherrack_and_soul_fire_semantics() {
     assert_eq!(ctx.read().block(OVERWORLD, p_convert_tick), Some(SOUL_FIRE));
     assert_eq!(fire_sched.due(OVERWORLD, p_convert_tick), None);
 
-    // 6. Lava ignition above SoulSoil produces SOUL_FIRE.
     let mut lava_auth = authority(7);
     let mut lava_ctx = TickContext::harness_full(&mut lava_auth);
     let mut lava_cells = build_floor(0, 15, 0, 15, 63, STONE);
@@ -1265,21 +1240,18 @@ fn water_bucket_and_flowing_water_extinguish_fire_and_soul_fire() {
         );
     };
 
-    // Pour directly on Fire(7) and SoulFire outlines.
     pour(&mut ctx, 1, [4.5, 64.0, 4.5], [6.5, 64.02, 4.5]);
     assert_eq!(ctx.read().block(OVERWORLD, direct_fire), Some(WATER_SOURCE));
 
     pour(&mut ctx, 2, [4.5, 64.0, 6.5], [6.5, 64.02, 6.5]);
     assert_eq!(ctx.read().block(OVERWORLD, direct_soul), Some(WATER_SOURCE));
 
-    // Pour onto solid stone face beside Fire(4) and SoulFire.
     pour(&mut ctx, 3, [4.5, 64.0, 8.5], [7.0, 64.5, 8.5]);
     assert_eq!(ctx.read().block(OVERWORLD, adj_fire), Some(WATER_SOURCE));
 
     pour(&mut ctx, 4, [4.5, 64.0, 10.5], [7.0, 64.5, 10.5]);
     assert_eq!(ctx.read().block(OVERWORLD, adj_soul), Some(WATER_SOURCE));
 
-    // Flowing water washes away both Fire(6) and SoulFire with zero drops.
     let mut fluid_sched = FluidSchedule::new();
     fluid_sched.enqueue_fluid(chunk_key(OVERWORLD, wash_src), wash_src, 1);
     fluids::update(&mut fluid_sched, &mut ctx, 1, 5).expect("fluid update");
@@ -1377,21 +1349,16 @@ fn punching_directly_or_backing_face_extinguishes_fire_and_soul_fire_without_dro
         state.advance_tick_full().expect("punch tick");
     };
 
-    // 1. Direct punch on Fire(5) outline.
     punch(&mut state, [4.5, 64.0, 4.5], [6.5, 64.02, 4.5]);
     assert_eq!(live_block(&mut state, OVERWORLD, direct_fire), Some(AIR));
 
-    // 2. Direct punch on SoulFire outline.
     punch(&mut state, [4.5, 64.0, 6.5], [6.5, 64.02, 6.5]);
     assert_eq!(live_block(&mut state, OVERWORLD, direct_soul), Some(AIR));
 
-    // 3. Punching solid stone wall face behind Fire(5) at eye level extinguishes fire, keeps stone.
     punch(&mut state, [4.5, 64.0, 8.5], [7.0, 65.5, 8.5]);
     assert_eq!(live_block(&mut state, OVERWORLD, wall_fire), Some(AIR));
     assert_eq!(live_block(&mut state, OVERWORLD, wall_stone), Some(STONE));
 
-    // 4. Punching unbreakable bedrock wall face behind Fire(5) at eye level redirects to fire
-    // before ProtectedBlock refusal and leaves bedrock intact.
     punch(&mut state, [4.5, 64.0, 10.5], [7.0, 65.5, 10.5]);
     assert_eq!(live_block(&mut state, OVERWORLD, bedrock_fire), Some(AIR));
     assert_eq!(
@@ -1399,8 +1366,6 @@ fn punching_directly_or_backing_face_extinguishes_fire_and_soul_fire_without_dro
         Some(BEDROCK)
     );
 
-    // 5. Punching solid backing wall face behind SoulFire (above its 1px floor box) extinguishes
-    // SoulFire and keeps both backing wall and SoulSoil floor intact.
     punch(&mut state, [4.5, 64.0, 12.5], [7.0, 64.5, 12.5]);
     assert_eq!(live_block(&mut state, OVERWORLD, soul_above), Some(AIR));
     assert_eq!(live_block(&mut state, OVERWORLD, soul_wall), Some(STONE));
@@ -1409,7 +1374,6 @@ fn punching_directly_or_backing_face_extinguishes_fire_and_soul_fire_without_dro
         Some(SOUL_SOIL)
     );
 
-    // Zero drops and zero tool wear across all five fire punch extinguishes.
     assert!(live_drops_empty(&mut state, OVERWORLD, direct_fire));
     assert_eq!(
         state.residents().inventories[&actor].slots[0].durability,

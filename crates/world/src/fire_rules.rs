@@ -1,11 +1,8 @@
-//! Shared fire flammability, support, infiniburn, and biome burnout rules.
-
 use domain::blocks::{BlockId, BlockState, SOUL_FIRE, block_id, state_of};
 use domain::{BiomeId, Dimension};
 
 use crate::block_support::{SupportFace, SupportType, is_face_sturdy};
 
-/// Flammability parameters (`ignite_odds`, `burn_odds`) matching Horizon's fire table.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Flammability {
     pub ignite_odds: u16,
@@ -98,8 +95,7 @@ pub const fn is_infiniburn_base(dimension: Dimension, block: u16) -> bool {
     }
 }
 
-/// Reports whether any of the six orthogonal neighbors can catch fire.
-pub const fn is_valid_fire_location(neighbors: [u16; 6]) -> bool {
+pub const fn has_flammable_neighbor(neighbors: [u16; 6]) -> bool {
     let mut i = 0usize;
     while i < neighbors.len() {
         if flammability(neighbors[i]).is_flammable() {
@@ -112,10 +108,9 @@ pub const fn is_valid_fire_location(neighbors: [u16; 6]) -> bool {
 
 /// Reports whether regular fire can survive over `below` with orthogonal `neighbors`.
 pub const fn supports_fire(below: u16, neighbors: [u16; 6]) -> bool {
-    is_face_sturdy(below, SupportFace::Up, SupportType::Full) || is_valid_fire_location(neighbors)
+    is_face_sturdy(below, SupportFace::Up, SupportType::Full) || has_flammable_neighbor(neighbors)
 }
 
-/// Reports whether soul fire can survive over `below`.
 pub const fn supports_soul_fire(below: u16) -> bool {
     is_soul_fire_base(below)
 }
@@ -139,7 +134,6 @@ pub const fn resolve_fire_block(below: u16, neighbors: [u16; 6]) -> Option<u16> 
     resolve_fire_block_with_age(below, neighbors, 0)
 }
 
-/// Reports whether `biome` accelerates fire burnout (`Swamp` and `Jungle`).
 pub const fn is_increased_fire_burnout_biome(biome: BiomeId) -> bool {
     matches!(biome, BiomeId::SWAMP | BiomeId::JUNGLE)
 }

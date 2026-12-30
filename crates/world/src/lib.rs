@@ -53,8 +53,8 @@ pub use block_support::{
     supports_sugar_cane_base, supports_wall_sign, torch_attachment, wall_sign_attachment,
 };
 pub use fire_rules::{
-    Flammability, flammability, is_increased_fire_burnout_biome, is_infiniburn_base,
-    is_soul_fire_base, is_valid_fire_location, resolve_fire_block, resolve_fire_block_with_age,
+    Flammability, flammability, has_flammable_neighbor, is_increased_fire_burnout_biome,
+    is_infiniburn_base, is_soul_fire_base, resolve_fire_block, resolve_fire_block_with_age,
     supports_fire, supports_soul_fire,
 };
 pub use fluid_rules::{

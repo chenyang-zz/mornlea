@@ -57,8 +57,6 @@ pub(crate) fn resolve_mine_checked(
     Ok(resolved)
 }
 
-/// Redirects a left-click against a block face backed by `Fire` or `SoulFire`
-/// onto the fire cell itself so punching extinguishes fire without damaging the backing block.
 pub(crate) fn resolve_punch_fire_target(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
