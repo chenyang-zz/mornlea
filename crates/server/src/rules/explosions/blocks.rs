@@ -315,7 +315,6 @@ pub(super) fn interact_with_blocks(
         let dim_u32 = u32::from(spec.dimension.get());
         let pickup_delay = env.tunables.drop_pickup_delay_ticks();
         let mut merged_drops: Vec<(BlockPos, ItemStack)> = Vec::new();
-        let mut spilled_drops: Vec<(BlockPos, ItemStack)> = Vec::new();
 
         for (pos_idx, &pos) in positions.iter().enumerate() {
             let Some(obs) = ctx.read().observation(spec.dimension, pos) else {
@@ -343,7 +342,7 @@ pub(super) fn interact_with_blocks(
                 continue;
             }
 
-            let (txn, container_contents) = {
+            let txn = {
                 let view = ctx.read();
                 let mut writes = Vec::with_capacity(2);
                 let Ok(primary_write) =
@@ -385,26 +384,44 @@ pub(super) fn interact_with_blocks(
                     }
                 }
 
-                let txn = BlockTxn {
+                let drops = if spilled.is_empty() {
+                    None
+                } else {
+                    let Some(origin) = block_center(pos) else {
+                        continue;
+                    };
+                    let Ok(batch) = DropBatch::try_new(
+                        DropSource::System {
+                            rule: SystemRule::Explosion,
+                            tick,
+                            target: pos,
+                        },
+                        spec.dimension,
+                        origin,
+                        spilled,
+                        pickup_delay,
+                    ) else {
+                        continue;
+                    };
+                    Some(batch)
+                };
+
+                BlockTxn {
                     producer: MutationProducer::System(SystemRule::Explosion),
                     tick,
                     read_basis: None,
                     writes,
                     inventory: None,
                     containers,
-                    drops: None,
+                    drops,
                     mining: None,
-                };
-                (txn, spilled)
+                }
             };
 
             if ctx.stage(RuleEffect::Blocks(txn)).is_err() {
                 continue;
             }
             blocks_broken += 1;
-            for stack in container_contents {
-                spilled_drops.push((pos, stack));
-            }
             let loot = roll_block_loot(obs.block, env.seed, tick, dim_u32, pos);
             for (stack_idx, stack) in loot.into_iter().enumerate() {
                 let survives = match spec.interaction {
@@ -428,9 +445,6 @@ pub(super) fn interact_with_blocks(
         }
 
         for (pos, stack) in merged_drops {
-            spawn_drop_stack(ctx, spec.dimension, tick, pos, stack, pickup_delay);
-        }
-        for (pos, stack) in spilled_drops {
             spawn_drop_stack(ctx, spec.dimension, tick, pos, stack, pickup_delay);
         }
     }

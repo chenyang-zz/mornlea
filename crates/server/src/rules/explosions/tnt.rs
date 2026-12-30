@@ -18,7 +18,6 @@ pub const DEFAULT_TNT_POWER: f32 = 4.0;
 const TNT_GRAVITY: f32 = 0.04;
 const TNT_AIR_DRAG: f32 = 0.98;
 const TNT_GROUND_HORIZONTAL_DRAG: f32 = 0.7;
-const TNT_GROUND_BOUNCE_Y: f32 = -0.5;
 const TNT_BOX_SIZE: f64 = 0.98;
 const WORLD_MIN_Y: i32 = -64;
 const WORLD_MAX_Y: i32 = 320;
@@ -216,7 +215,6 @@ pub fn advance(ctx: &mut TickContext<'_>, _tick: u64) -> Result<TntStepOutcome, 
             ];
             if res.on_ground {
                 vel[0] *= TNT_GROUND_HORIZONTAL_DRAG;
-                vel[1] *= TNT_GROUND_BOUNCE_Y;
                 vel[2] *= TNT_GROUND_HORIZONTAL_DRAG;
             }
             (live, res.position, vel, res.on_ground)
