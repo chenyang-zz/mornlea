@@ -3,6 +3,7 @@ use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 use crate::item_stack::{self, ItemStack};
+use crate::login::MAX_SMALL_PAYLOAD_BYTES;
 use domain::HotbarSlot;
 
 pub use domain::items::{ARMOR_SLOTS, BACKPACK_SLOTS, HOTBAR_SLOTS};
@@ -59,7 +60,22 @@ impl InventoryState {
 
     pub fn encoded_len(&self) -> Result<usize, ProtocolError> {
         self.valid()?;
-        Ok(INVENTORY_STATE_WIRE_BYTES)
+        let mut length = 1usize;
+        for stack in self
+            .hotbar
+            .iter()
+            .chain(self.backpack.iter())
+            .chain(self.armor.iter())
+            .chain(std::iter::once(&self.carried))
+        {
+            length = length
+                .checked_add(item_stack::encoded_len(stack)?)
+                .ok_or(ProtocolError::Allocation)?;
+        }
+        if length > MAX_SMALL_PAYLOAD_BYTES {
+            return Err(ProtocolError::Allocation);
+        }
+        Ok(length)
     }
 
     pub fn encode_into(&self, dst: &mut [u8]) -> Result<usize, ProtocolError> {
@@ -73,7 +89,7 @@ impl InventoryState {
                 .chain(self.armor.iter())
                 .chain(std::iter::once(&self.carried))
             {
-                item_stack::write_into(*stack, writer);
+                item_stack::write_into(stack, writer);
             }
         })
     }

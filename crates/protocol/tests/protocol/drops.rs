@@ -39,6 +39,7 @@ fn drop_record(id: DropId, block_index: u32, item: u16, count: u8, durability: u
         item,
         count,
         durability,
+        components: None,
     }
 }
 
@@ -406,7 +407,7 @@ fn item_drops_invalid_value_wins_over_short_capacity() {
         0,
     );
     let mut duplicate = canonical_upserts();
-    duplicate.drops[1] = duplicate.drops[0];
+    duplicate.drops[1] = duplicate.drops[0].clone();
     let mut reversed = canonical_upserts();
     reversed.drops.reverse();
     let mut empty_upserts = canonical_upserts();

@@ -25,6 +25,7 @@ use crate::hostile::{
     HostileSpawn, HostileSpawnRecord, HostileState, HostileStateRecord, MAX_HOSTILE_RECORDS,
 };
 use crate::inventory_state::InventoryState;
+use crate::item_cooldown::ItemCooldown;
 use crate::item_drop::{ItemDrop, ItemDropRemoves, ItemDropUpserts, MAX_ITEM_DROP_BATCH};
 use crate::keep_alive::KeepAliveReply;
 use crate::menu_click::MenuClick;
@@ -67,8 +68,9 @@ use domain::{
     HostileSpawnRecord as DomainHostileSpawnRecord, HostileSpawnRecordParts,
     HostileState as DomainHostileState, HostileStateParts,
     HostileStateRecord as DomainHostileStateRecord, HostileStateRecordParts, HotbarSlot,
-    InventoryState as DomainInventoryState, InventoryStateParts, ItemDrop as DomainItemDrop,
-    ItemDropParts, ItemDropRemoves as DomainItemDropRemoves, ItemDropRemovesParts,
+    InventoryState as DomainInventoryState, InventoryStateParts,
+    ItemCooldown as DomainItemCooldown, ItemDrop as DomainItemDrop, ItemDropParts,
+    ItemDropRemoves as DomainItemDropRemoves, ItemDropRemovesParts,
     ItemDropUpserts as DomainItemDropUpserts, ItemDropUpsertsParts, ItemStack, LookAngles,
     MiningState, MiningStateParts, MotionState, MotionStateParts, Movement, PalettedSection,
     PassiveDespawn as DomainPassiveDespawn, PassiveDespawnParts, PassiveDespawnReason, PassiveKind,
@@ -131,8 +133,27 @@ fn finite_vec3(components: [f32; 3]) -> Result<FiniteVec3, ProtocolError> {
     FiniteVec3::try_new(components).map_err(wire_error)
 }
 
-fn checked_stack(item: u16, count: u8, durability: u16) -> Result<ItemStack, ProtocolError> {
-    ItemStack::try_new(item, count, durability).map_err(wire_error)
+fn checked_stack_with_components(
+    item: u16,
+    count: u8,
+    durability: u16,
+    components: Option<std::sync::Arc<domain::ItemComponents>>,
+) -> Result<ItemStack, ProtocolError> {
+    ItemStack::try_new_with_components(item, count, durability, components).map_err(wire_error)
+}
+
+fn item_cooldown_event(packet: ItemCooldown) -> Result<Event, ProtocolError> {
+    packet.validate()?;
+    Ok(Event::ItemCooldown(
+        DomainItemCooldown::try_new(packet.group, packet.duration_ticks).map_err(wire_error)?,
+    ))
+}
+
+fn item_cooldown_packet(event: DomainItemCooldown) -> Result<ServerPacket, ProtocolError> {
+    Ok(ServerPacket::ItemCooldown(ItemCooldown::new(
+        event.group().clone(),
+        event.duration_ticks(),
+    )?))
 }
 
 fn wire_container(reference: &DomainContainerRef) -> ContainerRef {

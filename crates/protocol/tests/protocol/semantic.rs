@@ -276,6 +276,7 @@ fn event_label(event: &Event) -> &'static str {
         Event::PrimedTntSpawn(_) => "PrimedTntSpawn",
         Event::PrimedTntState(_) => "PrimedTntState",
         Event::PrimedTntDespawn(_) => "PrimedTntDespawn",
+        Event::ItemCooldown(_) => "ItemCooldown",
     }
 }
 
@@ -340,6 +341,7 @@ fn server_key(event: &str) -> u32 {
         "PrimedTntSpawn" => 35,
         "PrimedTntState" => 36,
         "PrimedTntDespawn" => 37,
+        "ItemCooldown" => 38,
         other => panic!("unexpected server event name {other}"),
     }
 }
@@ -941,6 +943,15 @@ fn domain_events() -> Vec<Event> {
         Event::PrimedTntSpawn(domain_primed_tnt_spawn(2)),
         Event::PrimedTntState(domain_primed_tnt_state(2)),
         Event::PrimedTntDespawn(domain_primed_tnt_despawn(2)),
+        Event::ItemCooldown(
+            domain::ItemCooldown::try_new(
+                domain::CooldownGroup::Named(
+                    domain::ResourceId::try_new("mornlea:pearl").expect("cooldown id"),
+                ),
+                20,
+            )
+            .expect("item cooldown"),
+        ),
     ]
 }
 
@@ -1147,10 +1158,10 @@ fn semantic_every_server_packet_maps_to_exactly_one_event() {
     }
     assert_eq!(
         (events, refused),
-        (36, 4),
-        "36 publications and four control refusals"
+        (37, 4),
+        "37 publications and four control refusals"
     );
-    assert_eq!(table.len(), 40, "every registered server key is enumerated");
+    assert_eq!(table.len(), 41, "every registered server key is enumerated");
 }
 
 #[test]

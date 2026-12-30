@@ -164,8 +164,8 @@ fn item_stack_rules_come_from_the_domain_tables() {
             protocol::smelting_output(item),
             domain::smelting_output(item)
         );
-        let furnace_product =
-            protocol::ItemStack::try_new(item, 1, 0).is_ok_and(protocol::valid_furnace_output);
+        let furnace_product = protocol::ItemStack::try_new(item, 1, 0)
+            .is_ok_and(|stack| protocol::valid_furnace_output(&stack));
         assert_eq!(
             furnace_product,
             domain::is_smelting_product(item),

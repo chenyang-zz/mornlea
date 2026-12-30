@@ -4,11 +4,10 @@ use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 use crate::item_stack::{self, ITEM_NONE, ItemStack, valid_furnace_output};
+use crate::login::MAX_SMALL_PAYLOAD_BYTES;
 
 pub use domain::is_smelting_product;
 pub use domain::{FURNACE_SMELT_TICKS, MAX_FURNACE_BURN_TICKS as FURNACE_BURN_TICKS};
-
-const FURNACE_STATE_WIRE_BYTES: usize = 18 + 3 * 5 + 1 + 2 + 2;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FurnaceState {
@@ -62,7 +61,7 @@ impl FurnaceState {
         if self.fuel.item() != ITEM_NONE && !domain::is_furnace_fuel(self.fuel.item()) {
             return Err(ProtocolError::InvalidRange);
         }
-        if !valid_furnace_output(self.output) {
+        if !valid_furnace_output(&self.output) {
             return Err(ProtocolError::InvalidRange);
         }
         Ok(())
@@ -70,16 +69,25 @@ impl FurnaceState {
 
     pub fn encoded_len(&self) -> Result<usize, ProtocolError> {
         self.valid()?;
-        Ok(FURNACE_STATE_WIRE_BYTES)
+        let length = 18usize
+            .checked_add(item_stack::encoded_len(&self.input)?)
+            .and_then(|len| len.checked_add(item_stack::encoded_len(&self.fuel).ok()?))
+            .and_then(|len| len.checked_add(item_stack::encoded_len(&self.output).ok()?))
+            .and_then(|len| len.checked_add(5))
+            .ok_or(ProtocolError::Allocation)?;
+        if length > MAX_SMALL_PAYLOAD_BYTES {
+            return Err(ProtocolError::Allocation);
+        }
+        Ok(length)
     }
 
     pub fn encode_into(&self, dst: &mut [u8]) -> Result<usize, ProtocolError> {
         let length = self.encoded_len()?;
         publish_packet(length, dst, |writer: &mut SliceWriter<'_>| {
             self.furnace.write_into(writer);
-            item_stack::write_into(self.input, writer);
-            item_stack::write_into(self.fuel, writer);
-            item_stack::write_into(self.output, writer);
+            item_stack::write_into(&self.input, writer);
+            item_stack::write_into(&self.fuel, writer);
+            item_stack::write_into(&self.output, writer);
             writer.u8(self.progress_ticks);
             writer.u16(self.burn_ticks);
             writer.u16(self.burn_total);
@@ -97,16 +105,16 @@ impl FurnaceState {
     pub fn decode(payload: &[u8]) -> Result<Self, ProtocolError> {
         let mut decoder = ByteDecoder::new(payload);
         let furnace = ContainerRef::read(&mut decoder)?;
-        let slots: [ItemStack; 3] = read_fixed(&mut decoder, item_stack::read)?;
+        let [input, fuel, output]: [ItemStack; 3] = read_fixed(&mut decoder, item_stack::read)?;
         let progress_ticks = decoder.u8()?;
         let burn_ticks = decoder.u16()?;
         let burn_total = decoder.u16()?;
         decoder.done()?;
         Self::new(
             furnace,
-            slots[0],
-            slots[1],
-            slots[2],
+            input,
+            fuel,
+            output,
             progress_ticks,
             burn_ticks,
             burn_total,

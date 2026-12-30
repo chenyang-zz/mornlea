@@ -37,6 +37,9 @@ mod hostiles;
 #[path = "protocol/inventory_publication.rs"]
 mod inventory_publication;
 
+#[path = "protocol/item_components_cooldown.rs"]
+mod item_components_cooldown;
+
 #[path = "protocol/passives.rs"]
 mod passives;
 

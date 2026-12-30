@@ -113,6 +113,7 @@ fn server_variant(packet: &ServerPacket) -> &'static str {
         ServerPacket::PrimedTntSpawn(_) => "PrimedTntSpawn",
         ServerPacket::PrimedTntState(_) => "PrimedTntState",
         ServerPacket::PrimedTntDespawn(_) => "PrimedTntDespawn",
+        ServerPacket::ItemCooldown(_) => "ItemCooldown",
     }
 }
 
@@ -652,6 +653,8 @@ const PRIMED_TNT_DESPAWN_WIRE: [u8; 25] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
+
+const ITEM_COOLDOWN_WIRE: [u8; 7] = [0x00, 0x01, 0x00, 0x14, 0x00, 0x00, 0x00];
 
 macro_rules! registry_cases {
     (
@@ -1266,6 +1269,16 @@ registry_cases! {
         variant: "PrimedTntDespawn",
         reencode: Reencode::Bytes,
     }
+    dispatch_server_play_thirty_eight_item_cooldown => {
+        key: PacketKey {
+            direction: Direction::ServerToClient,
+            state: State::Play,
+            id: 38,
+        },
+        payload: &ITEM_COOLDOWN_WIRE,
+        variant: "ItemCooldown",
+        reencode: Reencode::Bytes,
+    }
 }
 
 struct ExpectedKey {
@@ -1798,6 +1811,15 @@ fn expected_registry() -> Vec<ExpectedKey> {
             },
             variant: "PrimedTntDespawn",
         },
+        ExpectedKey {
+            name: "dispatch_server_play_thirty_eight_item_cooldown",
+            key: PacketKey {
+                direction: Direction::ServerToClient,
+                state: State::Play,
+                id: 38,
+            },
+            variant: "ItemCooldown",
+        },
     ]
 }
 
@@ -1860,12 +1882,12 @@ fn registry_tables_cover_exactly_the_fifty_nine_keys() {
     let expected = expected_registry();
     assert_eq!(
         CASES.len(),
-        58,
+        59,
         "the dispatch table must carry one row per registered key"
     );
     assert_eq!(
         expected.len(),
-        58,
+        59,
         "the expected key table must carry one row per registered key"
     );
     let client = CASES
@@ -1877,7 +1899,7 @@ fn registry_tables_cover_exactly_the_fifty_nine_keys() {
         .filter(|row| row.key.direction == Direction::ServerToClient)
         .count();
     assert_eq!(client, 18, "the registry publishes 18 client keys");
-    assert_eq!(server, 40, "the registry publishes 40 server keys");
+    assert_eq!(server, 41, "the registry publishes 41 server keys");
     verify_registry(&expected);
 }
 
@@ -2014,7 +2036,7 @@ fn registry_refuses_reserved_and_unassigned_play_ids() {
         PacketKey {
             direction: Direction::ServerToClient,
             state: State::Play,
-            id: 38,
+            id: 39,
         },
     ] {
         let error = match key.direction {
