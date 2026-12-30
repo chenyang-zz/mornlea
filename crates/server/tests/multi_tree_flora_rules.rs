@@ -300,8 +300,8 @@ fn multi_species_logs_leaves_shears_decay_and_sapling_growth() {
         let trunk = BlockPos::new(8, 2, 8);
         let leaf_pos = BlockPos::new(9, 2, 8);
         let persistent_leaf = BlockPos::new(5, 2, 5);
-        let seed = (1i64..200)
-            .find(|&s| harvest::leaf_sapling(s, 0, leaf_pos))
+        let seed = (1i64..2000)
+            .find(|&s| harvest::leaf_sapling(species, s, 0, leaf_pos))
             .expect("seed with sapling roll");
 
         let mut ctx = TickContext::harness_full(&mut state);

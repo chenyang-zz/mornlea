@@ -1379,7 +1379,10 @@ fn source_harvest_outputs_settle_in_fixed_order() {
         (53, 14, vec![(40, 1), (42, 1)]),
         (61, 7, vec![(41, 1)]),
         (19, 7, vec![]),
-        (19, 11, vec![(57, 1)]),
+        (19, 106, vec![(57, 1)]),
+        (19, 82, vec![(37, 2)]),
+        (19, 974, vec![(190, 1)]),
+        (19, 985, vec![(57, 1), (190, 1)]),
         (84, 4, vec![(34, 1)]),
         (84, 7, vec![]),
     ] {
@@ -1457,7 +1460,7 @@ fn leaf_second_output_capacity_refuses_whole_mine() {
     let target = BlockPos::new(0, 65, 2);
     fixture_case(AIR, AIR, 19, ItemStack::default(), |context, session| {
         let mut env = environment();
-        env.seed = 11;
+        env.seed = 106;
         context.stage(RuleEffect::Environment(env)).unwrap();
         for slot in 0..32 {
             context.preload_drop(occupied_drop(slot));

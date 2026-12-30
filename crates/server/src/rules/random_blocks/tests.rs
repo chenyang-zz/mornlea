@@ -5,7 +5,7 @@ use crate::core::contracts::{
 use crate::core::state::AuthorityState;
 use crate::core::world::ReadyChunk;
 use domain::ChunkPos;
-use domain::blocks::{BlockState, OAK_LOG, SAPLING};
+use domain::blocks::{BlockState, OAK_LOG, SAPLING, WoodSpecies};
 use domain::items::{ITEM_SAPLING, ITEM_STONE};
 use storage::{Chunk, ContainerSnapshot, DropSlot, ItemStack, StorageKind};
 
@@ -301,8 +301,8 @@ fn decaying_leaf_rolling_sapling_is_preserved_when_drop_slots_are_full_and_retri
         pos: ChunkPos::new(0, 0),
     };
     let decaying_leaf = BlockState::leaves(7, false).unwrap().id();
-    let find_tick = |want_sapling: bool| {
-        (0..2048u64)
+    let find_tick = |want_sapling_only: bool| {
+        (0..4096u64)
             .find_map(|tick| {
                 let cell = sample_cells(7, tick, key, 8, 1).unwrap()[0];
                 let pos = BlockPos::new(
@@ -310,10 +310,15 @@ fn decaying_leaf_rolling_sapling_is_preserved_when_drop_slots_are_full_and_retri
                     64 + i32::from(cell >> 8),
                     i32::from((cell >> 4) & 15),
                 );
-                (crate::rules::harvest::leaf_sapling(7, 0, pos) == want_sapling)
-                    .then_some((tick, pos))
+                let drops = crate::rules::harvest::leaf_drops(WoodSpecies::Oak, 7, 0, pos);
+                let matched = if want_sapling_only {
+                    drops.len() == 1 && drops[0].item == ITEM_SAPLING
+                } else {
+                    drops.is_empty()
+                };
+                matched.then_some((tick, pos))
             })
-            .expect("matching leaf sapling roll")
+            .expect("matching leaf drop roll")
     };
     let run_decay = |tick, pos, occupied_slots| {
         let mut state = AuthorityState::try_new(

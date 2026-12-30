@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use domain::blocks::{
     AIR, BlockId, BlockState, ChestType, Connect4, DIRT, FARMLAND_DRY, FARMLAND_WET, GRASS,
     HorizontalFacing, SAND, STONE, SlabType, StairShape, TORCH_STANDING, VerticalHalf,
-    WATER_FALLING, WATER_LEVEL_7, WATER_SOURCE, WallSide, state_of,
+    WATER_FALLING, WATER_LEVEL_7, WATER_SOURCE, WallSide, WoodSpecies, state_of,
 };
 use domain::items::{
     ITEM_ACACIA_LEAVES, ITEM_BIRCH_LEAVES, ITEM_CHEST, ITEM_COAL, ITEM_COBBLESTONE_SLAB,
@@ -853,13 +853,14 @@ fn breaking_and_decay_waterlogged_blocks_restore_water_source() {
         .with_waterlogged(true)
         .unwrap()
         .id();
-    for want_sapling in [false, true] {
-        let (seed, tick, leaf_pos) = (1i64..200)
+    for want_drop in [false, true] {
+        let (seed, tick, leaf_pos) = (1i64..2000)
             .find_map(|s| {
                 let p = sampled_pos(s, 1, 8);
-                (harvest::leaf_sapling(s, 0, p) == want_sapling).then_some((s, 1u64, p))
+                (!harvest::leaf_drops(WoodSpecies::Oak, s, 0, p).is_empty() == want_drop)
+                    .then_some((s, 1u64, p))
             })
-            .expect("seed matching sapling roll");
+            .expect("seed matching leaf drop roll");
         let mut leaf_auth = authority();
         let mut leaf_ctx = TickContext::harness_full(&mut leaf_auth);
         leaf_ctx
@@ -872,7 +873,7 @@ fn breaking_and_decay_waterlogged_blocks_restore_water_source() {
         let report = random_blocks::advance(&mut leaf_ctx, &[chunk_key()]).unwrap();
         assert_eq!(report.applied, 1);
         assert_eq!(leaf_ctx.read().block(DIM, leaf_pos), Some(WATER_SOURCE));
-        assert_eq!(!leaf_ctx.read().drops(chunk_key()).is_empty(), want_sapling);
+        assert_eq!(!leaf_ctx.read().drops(chunk_key()).is_empty(), want_drop);
     }
 }
 
