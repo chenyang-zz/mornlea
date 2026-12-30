@@ -12,10 +12,10 @@ use ::client::presentation::frame::{
 };
 use ::client::presentation::{BoundedText, MovementIntent, Pose, TextKind};
 use domain::items::{
-    ITEM_ANVIL, ITEM_ARROW, ITEM_BIRCH_LOG, ITEM_CACTUS, ITEM_CHIPPED_ANVIL, ITEM_DAMAGED_ANVIL,
-    ITEM_DRAGON_EGG, ITEM_FEATHER, ITEM_FLINT, ITEM_IRON_INGOT, ITEM_MELON, ITEM_MELON_SLICE,
-    ITEM_POINTED_DRIPSTONE, ITEM_PUMPKIN, ITEM_RED_SAND, ITEM_SPRUCE_LOG, ITEM_STONE,
-    ITEM_WHITE_CONCRETE, ITEM_WHITE_CONCRETE_POWDER, ItemStack,
+    ITEM_ANVIL, ITEM_APPLE, ITEM_ARROW, ITEM_BIRCH_LOG, ITEM_CACTUS, ITEM_CHIPPED_ANVIL,
+    ITEM_DAMAGED_ANVIL, ITEM_DRAGON_EGG, ITEM_FEATHER, ITEM_FLINT, ITEM_IRON_INGOT, ITEM_MELON,
+    ITEM_MELON_SLICE, ITEM_POINTED_DRIPSTONE, ITEM_PUMPKIN, ITEM_RED_SAND, ITEM_SPRUCE_LOG,
+    ITEM_STONE, ITEM_WHITE_CONCRETE, ITEM_WHITE_CONCRETE_POWDER, ItemStack,
 };
 use domain::{
     ChunkPos, CompanionId, Dimension, DropId, FallingBlockId, HostileId, MiningState, PassiveId,
@@ -534,6 +534,7 @@ fn drop_bob_and_spin_advance_deterministically_with_age_and_phase() {
         item_fallback_color(ITEM_MELON_SLICE),
         item_fallback_color(ITEM_CACTUS)
     );
+    assert_eq!(item_fallback_color(ITEM_APPLE), [0.84, 0.16, 0.16]);
 
     let initial_yaw = drops.get(id_a).unwrap().1.spin_yaw();
     for _ in 0..10 {

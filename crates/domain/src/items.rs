@@ -196,7 +196,8 @@ pub const ITEM_WHITE_CONCRETE_POWDER: u16 = 186;
 pub const ITEM_WHITE_CONCRETE: u16 = 187;
 pub const ITEM_DRAGON_EGG: u16 = 188;
 pub const ITEM_POINTED_DRIPSTONE: u16 = 189;
-pub const ITEM_ID_MAX: u16 = 190;
+pub const ITEM_APPLE: u16 = 190;
+pub const ITEM_ID_MAX: u16 = 191;
 
 const SINGLE_COUNT_ITEMS: [u16; 29] = [
     ITEM_STONE_PICKAXE,

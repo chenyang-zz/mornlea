@@ -1,0 +1,9 @@
+{
+  "kind": "ok",
+  "category": "item-table",
+  "fields": {
+    "item": 191,
+    "registered": false,
+    "smelting_product": false
+  }
+}

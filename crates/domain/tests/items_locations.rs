@@ -4,11 +4,11 @@ use domain::{
     is_smelting_product, is_wool, item_stack_limit, smelting_output,
 };
 
-const ITEM_ID_MAX: u16 = 190;
+const ITEM_ID_MAX: u16 = 191;
 
 fn go_item_stack_limit(item: u16) -> Option<u8> {
     match item {
-        1..=9 | 14..=29 | 34..=46 | 53 | 54 | 57 | 63 | 64 | 72..=126 | 128..=183 | 185..=189 => {
+        1..=9 | 14..=29 | 34..=46 | 53 | 54 | 57 | 63 | 64 | 72..=126 | 128..=183 | 185..=190 => {
             Some(64)
         }
         10..=13 | 30..=33 | 47..=52 | 55 | 56 | 58..=62 | 65..=71 | 127 => Some(1),
@@ -83,7 +83,7 @@ fn items_locations_item_tables_match_the_go_source_for_every_id() {
     assert_eq!(ITEM_ID_MAX, domain::items::ITEM_ID_MAX);
     assert_eq!(item_stack_limit(ITEM_ID_MAX), None);
     assert_eq!(item_stack_limit(ITEM_ID_MAX + 1), None);
-    assert_eq!(registered_items().count(), 189);
+    assert_eq!(registered_items().count(), 190);
     assert!(registered_items().all(|item| item_stack_limit(item).is_some()));
 }
 
@@ -123,6 +123,9 @@ fn items_locations_wood_species_fuels_and_item_predicates() {
     }
     assert!(!is_furnace_fuel(domain::items::ITEM_MELON_SLICE));
     assert!(!is_furnace_fuel(domain::items::ITEM_DANDELION));
+    assert!(!is_furnace_fuel(domain::items::ITEM_APPLE));
+    assert_eq!(smelting_output(domain::items::ITEM_APPLE), None);
+    assert!(!is_smelting_product(domain::items::ITEM_APPLE));
     assert_eq!(fuel_burn_ticks(domain::items::ITEM_BOOKSHELF), Some(300));
     assert_eq!(fuel_burn_ticks(domain::items::ITEM_BARREL), Some(300));
     assert_eq!(fuel_burn_ticks(domain::items::ITEM_COMPOSTER), Some(300));

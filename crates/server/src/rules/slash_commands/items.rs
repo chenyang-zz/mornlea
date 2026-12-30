@@ -179,4 +179,5 @@ pub(super) const ITEM_NAMES: &[(u16, &str)] = &[
     (ITEM_WHITE_CONCRETE, "white_concrete"),
     (ITEM_DRAGON_EGG, "dragon_egg"),
     (ITEM_POINTED_DRIPSTONE, "pointed_dripstone"),
+    (ITEM_APPLE, "apple"),
 ];

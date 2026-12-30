@@ -1,7 +1,7 @@
 mod survival;
 
 #[cfg(test)]
-pub(crate) const BASE_LAYER_COUNT: usize = 451;
+pub(crate) const BASE_LAYER_COUNT: usize = 452;
 pub(crate) const TILE_SIDE: usize = 16;
 pub(crate) const LEVEL0_BYTES: usize = TILE_SIDE * TILE_SIDE * 4;
 pub(crate) const LAYER_BYTES: usize = (16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1) * 4;
@@ -318,8 +318,10 @@ const GRAVITY_SLOTS: [SlotDef; 6] = [
     slot("pointed_dripstone_item", 450, Cutout, MaxAlpha),
 ];
 
+const LEAF_LOOT_SLOTS: [SlotDef; 1] = [slot("apple", 451, Any, MaxAlpha)];
+
 const TOTAL_SLOT_COUNT: usize =
-    BASE_SLOTS.len() + survival::SURVIVAL_SLOTS.len() + GRAVITY_SLOTS.len();
+    BASE_SLOTS.len() + survival::SURVIVAL_SLOTS.len() + GRAVITY_SLOTS.len() + LEAF_LOOT_SLOTS.len();
 
 const fn merge_slots() -> [SlotDef; TOTAL_SLOT_COUNT] {
     let mut out = [BASE_SLOTS[0]; TOTAL_SLOT_COUNT];
@@ -337,6 +339,12 @@ const fn merge_slots() -> [SlotDef; TOTAL_SLOT_COUNT] {
     while k < GRAVITY_SLOTS.len() {
         out[BASE_SLOTS.len() + survival::SURVIVAL_SLOTS.len() + k] = GRAVITY_SLOTS[k];
         k += 1;
+    }
+    let mut m = 0;
+    while m < LEAF_LOOT_SLOTS.len() {
+        out[BASE_SLOTS.len() + survival::SURVIVAL_SLOTS.len() + GRAVITY_SLOTS.len() + m] =
+            LEAF_LOOT_SLOTS[m];
+        m += 1;
     }
     out
 }
