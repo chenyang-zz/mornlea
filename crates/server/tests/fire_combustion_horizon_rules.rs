@@ -1381,3 +1381,54 @@ fn punching_directly_or_backing_face_extinguishes_fire_and_soul_fire_without_dro
         "extinguishing fire must not wear the held tool"
     );
 }
+
+#[test]
+fn fire_schedule_overflow_preserves_and_burns_out_excess_fires() {
+    let mut state = authority(71);
+    let mut cells = Vec::with_capacity(16_400 * 2);
+    let mut excess = Vec::with_capacity(16);
+    for layer in 0..64 {
+        let floor_y = -60 + layer * 2;
+        let fire_y = floor_y + 1;
+        for z in 0..16 {
+            for x in 0..16 {
+                cells.push((BlockPos::new(x, floor_y, z), STONE));
+                cells.push((BlockPos::new(x, fire_y, z), FIRE));
+            }
+        }
+    }
+    let extra_floor_y = 70;
+    let extra_fire_y = 71;
+    for x in 0..16 {
+        cells.push((BlockPos::new(x, extra_floor_y, 0), STONE));
+        let pos = BlockPos::new(x, extra_fire_y, 0);
+        cells.push((pos, FIRE));
+        excess.push(pos);
+    }
+
+    let mut ctx = TickContext::restage_full(&mut state);
+    ctx.stage(RuleEffect::Environment(env_with(71, 0, Weather::Clear, 0)))
+        .expect("env");
+    preload_cells_biome(&mut ctx, OVERWORLD, &cells, BiomeId::PLAINS);
+    let active = vec![ChunkKey {
+        dimension: OVERWORLD,
+        pos: ChunkPos::new(0, 0),
+    }];
+    let mut schedule = FireSchedule::new();
+    for tick in 0..=800u64 {
+        fire::advance(&mut ctx, tick, &mut schedule, &active).expect("advance fire");
+    }
+
+    let frozen: Vec<(BlockPos, Option<u16>)> = excess
+        .iter()
+        .copied()
+        .filter_map(|pos| {
+            let block = ctx.read().block(OVERWORLD, pos);
+            (block != Some(AIR)).then_some((pos, block))
+        })
+        .collect();
+    assert!(
+        frozen.is_empty(),
+        "excess fires beyond schedule capacity remained frozen instead of burning out: {frozen:?}"
+    );
+}
