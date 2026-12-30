@@ -7,11 +7,11 @@ pub(super) fn run_companion(
 ) -> Result<PhaseReport, ServerError> {
     const REFUSAL: ServerError = ServerError::InvalidInput { field: "mining" };
     let Some(target) = companion_mining_target(ctx, actor, id)? else {
-        let prior = ctx.read().mining(actor).copied();
+        let prior = ctx.read().mining(actor).cloned();
         return Ok(clear_mining(ctx, actor, prior));
     };
     let view = ctx.read();
-    let prior = view.mining(actor).copied();
+    let prior = view.mining(actor).cloned();
     let Some(basis) = actor_basis(&view, actor) else {
         return Ok(clear_mining(ctx, actor, prior));
     };
@@ -49,8 +49,8 @@ pub(super) fn run_companion(
     )?
     .eye_in_water;
     let slot = basis.inventory.selected;
-    let stack = basis.inventory.slots[usize::from(slot.get())];
-    let (prior_swing, _) = swing_from_prior(prior, basis.dimension);
+    let stack = basis.inventory.slots[usize::from(slot.get())].clone();
+    let (prior_swing, _) = swing_from_prior(prior.clone(), basis.dimension);
     match step_mining(
         prior_swing,
         0,
@@ -150,6 +150,7 @@ pub(super) fn companion_mining_target(
             bow: None,
             path: None,
             drag: None,
+            item_cooldowns: domain::ItemCooldowns::default(),
             aux: crate::core::contracts::ActorAux::Companion {
                 generation: 0,
                 attempt: 0,

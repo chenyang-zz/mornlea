@@ -140,11 +140,11 @@ pub(super) fn settle_intent(
     let mut attacker_runtime = None;
     let mut attacker_inventory = None;
     if intent.player_attack {
-        let Some(inventory) = view.inventory(attacker.key).copied() else {
+        let Some(inventory) = view.inventory(attacker.key).cloned() else {
             return Ok(false);
         };
         let slot = usize::from(inventory.selected.get());
-        let stack = inventory.slots[slot];
+        let stack = &inventory.slots[slot];
         if slot != frozen_attacker.selected_slot
             || stack.item != frozen_attacker.selected.item
             || stack.count != frozen_attacker.selected.count
@@ -215,10 +215,10 @@ pub(super) fn settle_intent(
     let mut target_inventory = None;
     let (health, dealt) = match &mut victim.body {
         ActorBody::Player(body) => {
-            let Some(before) = view.inventory(victim.key).copied() else {
+            let Some(before) = view.inventory(victim.key).cloned() else {
                 return Ok(false);
             };
-            let mut after = before;
+            let mut after = before.clone();
             let points = inventory::armor_points(&before.armor);
             let effective =
                 inventory::settle_damage(DamageCause::Melee, gate.damage, points, &mut after.armor);
@@ -226,7 +226,7 @@ pub(super) fn settle_intent(
             let new_health = (current - effective).clamp(0.0, domain::survival::MAX_HEALTH);
             let health = domain::survival::health_to_wire(new_health);
             body.health = new_health;
-            body.armor = after.armor;
+            body.armor = after.armor.clone();
             if gate.fresh {
                 victim_runtime.eating = None;
                 victim_runtime.bow = None;
@@ -305,7 +305,7 @@ pub(super) fn settle_intent(
             let before = attacker_inventory.ok_or(ServerError::Internal {
                 invariant: "combat attacker inventory",
             })?;
-            let mut after = before;
+            let mut after = before.clone();
             runtime.combat.attack_ticker = 0;
             runtime.combat.attack_item = frozen_attacker.selected.item;
             runtime.combat.primary_held = true;
@@ -357,6 +357,7 @@ pub(super) fn settle_intent(
                 } else if let Some(broken) = combat::broken_weapon_item(tool.item) {
                     tool.item = broken;
                     tool.durability = 0;
+                    tool.components = None;
                 }
             }
             parts.push(RuleEffect::Actor(attacker));

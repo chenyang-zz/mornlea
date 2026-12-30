@@ -268,7 +268,7 @@ impl AuthorityState {
             .actor(key)
             .filter(|actor| actor.lifecycle == ActorLifecycle::Active)
             .ok_or(refused)?;
-        let inventory = view.inventory(key).ok_or(refused)?.slots;
+        let inventory = view.inventory(key).ok_or(refused)?.slots.clone();
         if !inventory.iter().all(ItemStack::is_valid) {
             return Err(refused);
         }

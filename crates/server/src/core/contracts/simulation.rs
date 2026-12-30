@@ -213,6 +213,7 @@ pub struct ActorRuntime {
     pub bow: Option<BowProgress>,
     pub path: Option<PathState>,
     pub drag: Option<MenuDragState>,
+    pub item_cooldowns: domain::ItemCooldowns,
     pub aux: ActorAux,
 }
 

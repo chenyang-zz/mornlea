@@ -399,10 +399,11 @@ impl<'a> AuthorityReadView<'a> {
                     slot.generation,
                 )
                 .ok()?;
-                let stack = domain::ItemStack::try_new(
+                let stack = domain::ItemStack::try_new_with_components(
                     slot.stack.item,
                     slot.stack.count,
                     slot.stack.durability,
+                    slot.stack.components.clone(),
                 )
                 .unwrap_or(domain::ItemStack::EMPTY);
                 domain::ItemDrop::try_new(domain::ItemDropParts {

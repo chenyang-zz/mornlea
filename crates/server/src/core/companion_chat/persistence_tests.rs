@@ -100,6 +100,7 @@ fn aggregate(state: u8) -> CompanionSave {
 }
 fn runtime(generation: u64, task: StoredCompanionTask) -> ActorRuntime {
     ActorRuntime {
+        item_cooldowns: domain::ItemCooldowns::default(),
         drag: None,
         key: ActorKey::Companion(id(1)),
         controls: None,

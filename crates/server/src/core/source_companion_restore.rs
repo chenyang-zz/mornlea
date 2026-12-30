@@ -92,15 +92,15 @@ pub(crate) fn prepare(
         ActorBody::Companion(body.clone()),
     )
     .map_err(|_| BODY)?;
-    let mut slots = [ItemStack::default(); 36];
-    slots[0..HOTBAR_SLOTS].copy_from_slice(&body.inventory.hotbar.slots);
-    slots[HOTBAR_SLOTS..HOTBAR_SLOTS + BACKPACK_SLOTS].copy_from_slice(&body.inventory.backpack);
+    let mut slots = [ItemStack::EMPTY; 36];
+    slots[0..HOTBAR_SLOTS].clone_from_slice(&body.inventory.hotbar.slots);
+    slots[HOTBAR_SLOTS..HOTBAR_SLOTS + BACKPACK_SLOTS].clone_from_slice(&body.inventory.backpack);
     let selected = HotbarSlot::new(body.inventory.hotbar.selected).map_err(|_| BODY)?;
     let inventory = InventoryRecord::try_new(
         slots,
         selected,
-        [ItemStack::default(); 4],
-        [ItemStack::default(); 9],
+        [ItemStack::EMPTY; 4],
+        [ItemStack::EMPTY; 9],
         CraftingSize::Personal,
     )
     .map_err(|_| BODY)?;
@@ -135,6 +135,7 @@ pub(crate) fn prepare(
         bow: None,
         path: None,
         drag: None,
+        item_cooldowns: domain::ItemCooldowns::default(),
         aux: ActorAux::Companion {
             generation: 0,
             attempt: 0,

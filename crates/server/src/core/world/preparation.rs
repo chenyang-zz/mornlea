@@ -17,13 +17,7 @@ impl PreparedChunk {
             });
         }
         let ready = ReadyChunk::try_new(key, generation, loaded.revision, loaded.chunk)?;
-        let drops = DropState::new(
-            key,
-            ready
-                .drop_slots()
-                .try_into()
-                .expect("validated fixed drops"),
-        );
+        let drops = DropState::new(key, std::array::from_fn(|i| ready.drop_slots()[i].clone()));
         let containers = ready.container_state();
         Ok(Self {
             ready,

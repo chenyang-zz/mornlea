@@ -103,6 +103,7 @@ fn fallback_mob_runtime(actor: &ActorRecord) -> Option<ActorRuntime> {
         bow: None,
         path: None,
         drag: None,
+        item_cooldowns: domain::ItemCooldowns::default(),
         aux,
     })
 }
@@ -175,8 +176,8 @@ fn apply_actor_blast(
                     let live_last = runtime.as_ref().map_or(0.0, |rt| rt.combat.last_hurt);
                     if let Some(gate) = combat::evaluate_hurt(scaled, live_cooldown, live_last) {
                         let next_armor_points =
-                            if let Some(current) = view.inventory(target).copied() {
-                                let mut updated = current;
+                            if let Some(current) = view.inventory(target).cloned() {
+                                let mut updated = current.clone();
                                 let points = inventory::armor_points(&current.armor);
                                 effective = inventory::settle_damage(
                                     DamageCause::Explosion,
@@ -184,16 +185,19 @@ fn apply_actor_blast(
                                     points,
                                     &mut updated.armor,
                                 );
-                                body.armor = updated.armor;
+                                body.armor = updated.armor.clone();
                                 if updated != current {
                                     dirty_session = Some(*session);
+                                    let armor_points = inventory::armor_points(&updated.armor);
                                     inventory_patch = Some(InventoryPatch {
                                         actor: target,
                                         before: current,
                                         after: updated,
                                     });
+                                    armor_points
+                                } else {
+                                    inventory::armor_points(&updated.armor)
                                 }
-                                inventory::armor_points(&updated.armor)
                             } else {
                                 effective = gate.damage;
                                 actor.survival.armor_points()

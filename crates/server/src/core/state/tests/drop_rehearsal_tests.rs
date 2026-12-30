@@ -4,6 +4,7 @@ use storage::{DropSlot, ItemStack};
 
 fn stack(item: u16, count: u8) -> ItemStack {
     ItemStack {
+        components: None,
         item,
         count,
         durability: 0,
@@ -30,7 +31,7 @@ fn failed_merge_and_split_leave_cumulative_scratch_and_base_unchanged() {
         dimension: Dimension::OVERWORLD,
         pos: ChunkPos::new(0, 0),
     };
-    let mut slots = [DropSlot::default(); 32];
+    let mut slots = std::array::from_fn(|_| DropSlot::default());
     for (index, slot) in slots.iter_mut().take(31).enumerate() {
         *slot = DropSlot {
             generation: index as u32 + 1,
@@ -44,7 +45,7 @@ fn failed_merge_and_split_leave_cumulative_scratch_and_base_unchanged() {
     slots[0].stack = stack(3, 62);
     slots[0].block_index = chunk_block_index(BlockPos::new(0, 1, 0));
     slots[31].generation = 40;
-    let base = BTreeMap::from([(key, DropState::new(key, slots))]);
+    let base = BTreeMap::from([(key, DropState::new(key, slots.clone()))]);
     let ready = BTreeMap::new();
     let mut rehearsal = DropRehearsal {
         acquisition: None,
@@ -53,7 +54,7 @@ fn failed_merge_and_split_leave_cumulative_scratch_and_base_unchanged() {
         pending: BTreeMap::new(),
     };
     rehearsal.try_insert(&batch(vec![stack(3, 1)])).unwrap();
-    let accepted = rehearsal.pending[&key].slots;
+    let accepted = rehearsal.pending[&key].slots.clone();
     let accepted_records = rehearsal.pending[&key].records().to_vec();
     assert_eq!(
         rehearsal.try_insert(&batch(vec![stack(3, 2), stack(4, 1)])),

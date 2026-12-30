@@ -152,7 +152,7 @@ impl<'a> TickContext<'a> {
         let refusal = ServerError::Internal {
             invariant: "source player death",
         };
-        let before = *self.inventories.get(&key).ok_or(refusal)?;
+        let before = self.inventories.get(&key).cloned().ok_or(refusal)?;
         let pickup_delay = self
             .environment
             .as_ref()
@@ -175,7 +175,7 @@ impl<'a> TickContext<'a> {
             dimension,
             position,
             pickup_delay,
-            before,
+            before.clone(),
         )?;
         let bed = super::super::source_player_death::prepare_bed(&view, dimension, respawn)?;
         let survival = domain::SurvivalState::try_new(domain::SurvivalStateParts {

@@ -50,6 +50,7 @@ fn post_death_pending_final_capture_keeps_empty_inventory_and_current_pose() {
     let (player, session) = add(&mut state, 1);
     let mut previous = body(&state, player).clone();
     previous.inventory.hotbar.slots[0] = storage::ItemStack {
+        components: None,
         item: 1,
         count: 7,
         durability: 0,
@@ -224,7 +225,7 @@ fn acquire_ready_chunk_for_player(state: &mut AuthorityState, session: SessionKe
             })
             .collect(),
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![storage::DropSlot::default(); 32],
+        drops: std::iter::repeat_with(Default::default).take(32).collect(),
         furnaces: vec![storage::FurnaceSlot::default(); 32],
         chests: vec![storage::ChestSlot::default(); 16],
     };
@@ -262,17 +263,15 @@ fn acquire_ready_chunk_for_player(state: &mut AuthorityState, session: SessionKe
 
 fn overflow_inventory() -> InventoryRecord {
     let mut inv = InventoryRecord::empty();
-    inv.slots = [storage::ItemStack {
-        item: 1,
-        count: 64,
-        durability: 0,
-    }; 36];
+    inv.slots = std::array::from_fn(|_| storage::ItemStack::plain(1, 64, 0));
     inv.carried = storage::ItemStack {
+        components: None,
         item: 2,
         count: 3,
         durability: 0,
     };
     inv.crafting[0] = storage::ItemStack {
+        components: None,
         item: 16,
         count: 2,
         durability: 0,
@@ -333,7 +332,7 @@ fn retire_refuses_and_preserves_inventory_when_overflow_cannot_drop() {
     state
         .residents
         .inventories
-        .insert(ActorKey::Player(session), inv);
+        .insert(ActorKey::Player(session), inv.clone());
     let error = state.retire(session, CloseReason::PeerGone);
     assert_eq!(
         error,

@@ -103,7 +103,7 @@ fn online(players: u8) -> AuthorityState {
             respawn_present: false,
             respawn_position: [0.0; 3],
             respawn_dimension: 0,
-            armor: [storage::ItemStack::default(); 4],
+            armor: [storage::ItemStack::EMPTY; 4],
         };
         let session = SessionKey::from_raw(u64::from(tag)).unwrap();
         let seeded = super::super::login_seed::seed_player(session, &save).unwrap();

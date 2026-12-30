@@ -1,6 +1,6 @@
 use super::*;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum MiningEntry {
     Active {
         target: BlockPos,
@@ -17,7 +17,7 @@ pub enum MiningEntry {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct MiningProgress {
     pub actor: ActorKey,
     pub dimension: Dimension,

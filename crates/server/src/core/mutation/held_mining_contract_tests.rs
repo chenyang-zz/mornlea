@@ -134,7 +134,7 @@ fn mining_case_with_seed(
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
-        armor: [ItemStack::default(); 4],
+        armor: [ItemStack::EMPTY; 4],
     };
     let record = ActorRecord::try_new(
         actor,
@@ -163,12 +163,13 @@ fn mining_case_with_seed(
     let mut inventory = InventoryRecord::empty();
     if held_item != ITEM_NONE {
         inventory.slots[0] = ItemStack {
+            components: None,
             item: held_item,
             count: 1,
             durability: held_durability,
         };
     }
-    context.preload_inventory(actor, inventory);
+    context.preload_inventory(actor, inventory.clone());
     let target = BlockPos::new(0, 65, 2);
     for (pos, block) in [
         (BlockPos::new(0, 65, 0), AIR),
@@ -201,10 +202,10 @@ fn mining_case_with_seed(
     assert_eq!(resolved.txn.writes[0].observed.pos, target);
     assert_eq!(resolved.txn.writes[0].replacement, AIR);
     let drops = resolved.txn.drops.map(|batch| batch.stacks);
-    let after_tool = resolved
-        .txn
-        .inventory
-        .map_or(inventory.slots[0], |patch| patch.after.slots[0]);
+    let after_tool = resolved.txn.inventory.map_or_else(
+        || inventory.slots[0].clone(),
+        |patch| patch.after.slots[0].clone(),
+    );
     (drops, after_tool)
 }
 
@@ -219,11 +220,13 @@ fn snow_and_wool_mining_drops_and_tool_breakage_follow_registry() {
             ITEM_STONE_SHOVEL,
             131,
             Some(vec![ItemStack {
+                components: None,
                 item: ITEM_SNOW_BLOCK,
                 count: 1,
                 durability: 0,
             }]),
             ItemStack {
+                components: None,
                 item: ITEM_STONE_SHOVEL,
                 count: 1,
                 durability: 130,
@@ -234,11 +237,13 @@ fn snow_and_wool_mining_drops_and_tool_breakage_follow_registry() {
             ITEM_IRON_SHOVEL,
             250,
             Some(vec![ItemStack {
+                components: None,
                 item: ITEM_SNOW_BLOCK,
                 count: 1,
                 durability: 0,
             }]),
             ItemStack {
+                components: None,
                 item: ITEM_IRON_SHOVEL,
                 count: 1,
                 durability: 249,
@@ -251,6 +256,7 @@ fn snow_and_wool_mining_drops_and_tool_breakage_follow_registry() {
             131,
             None,
             ItemStack {
+                components: None,
                 item: ITEM_STONE_SHOVEL,
                 count: 1,
                 durability: 130,
@@ -261,11 +267,13 @@ fn snow_and_wool_mining_drops_and_tool_breakage_follow_registry() {
             ITEM_SHEARS,
             238,
             Some(vec![ItemStack {
+                components: None,
                 item: ITEM_WHITE_WOOL,
                 count: 1,
                 durability: 0,
             }]),
             ItemStack {
+                components: None,
                 item: ITEM_SHEARS,
                 count: 1,
                 durability: 237,
@@ -291,6 +299,7 @@ fn snow_and_wool_mining_drops_and_tool_breakage_follow_registry() {
         assert_eq!(
             after,
             ItemStack {
+                components: None,
                 item: broken,
                 count: 1,
                 durability: 0,

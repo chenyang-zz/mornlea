@@ -367,6 +367,7 @@ fn neutral_runtime(key: ActorKey, aux: ActorAux) -> ActorRuntime {
         bow: None,
         path: None,
         drag: None,
+        item_cooldowns: domain::ItemCooldowns::default(),
         aux,
     }
 }

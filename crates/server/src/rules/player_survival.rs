@@ -134,6 +134,7 @@ pub(crate) fn initial_runtime(record: &ActorRecord) -> Result<ActorRuntime, Serv
         bow: None,
         path: None,
         drag: None,
+        item_cooldowns: domain::ItemCooldowns::default(),
         aux: ActorAux::Player {
             respawn: bed_record(save),
             workbench: None,

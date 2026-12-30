@@ -37,7 +37,7 @@ impl DropState {
                 )
                 .expect("validated active slot has a nonzero generation"),
                 position: center(key, slot.block_index),
-                stack: slot.stack,
+                stack: slot.stack.clone(),
                 pickup_delay: slot.pickup_delay_ticks,
                 age: slot.age_ticks,
             });
@@ -88,8 +88,7 @@ impl DropState {
             while remaining != 0 {
                 let merged = self.slots.iter().position(|slot| {
                     slot.active
-                        && slot.stack.item == stack.item
-                        && slot.stack.durability == stack.durability
+                        && slot.stack.same_stack_kind(stack)
                         && slot.block_index == index
                         && slot.stack.count < limit
                 });
@@ -112,7 +111,10 @@ impl DropState {
                     *slot = DropSlot {
                         generation: slot.generation + 1,
                         active: true,
-                        stack: ItemStack { count, ..*stack },
+                        stack: ItemStack {
+                            count,
+                            ..stack.clone()
+                        },
                         block_index: index,
                         age_ticks: 0,
                         pickup_delay_ticks: batch.pickup_delay,
@@ -142,6 +144,7 @@ impl DropState {
                     || after.position != before.position
                     || after.stack.item != before.stack.item
                     || after.stack.durability != before.stack.durability
+                    || !after.stack.same_components(&before.stack)
                     || !after.stack.is_valid()
                     || after.stack.count == 0
                     || after.stack.count > before.stack.count
@@ -149,7 +152,7 @@ impl DropState {
                     return Err(invalid());
                 }
                 self.dirty |= after.stack.count != before.stack.count;
-                slot.stack = after.stack;
+                slot.stack = after.stack.clone();
                 slot.age_ticks = after.age;
                 slot.pickup_delay_ticks = after.pickup_delay;
             }

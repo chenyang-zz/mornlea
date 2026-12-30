@@ -193,9 +193,9 @@ fn retirement_private_refusal_restores_every_node_and_capture() {
     a.replace_chunk_wants(BTreeSet::new()).unwrap();
     let facts = a.live_chunk_facts(key()).unwrap();
     let slots = (
-        a.residents.drops[&key()].slots,
-        a.residents.container_chunks[&key()].furnaces,
-        a.residents.container_chunks[&key()].chests,
+        a.residents.drops[&key()].slots.clone(),
+        a.residents.container_chunks[&key()].furnaces.clone(),
+        a.residents.container_chunks[&key()].chests.clone(),
     );
     let stats = a.save_stats();
     world::reset_ready_clones();
@@ -385,7 +385,7 @@ fn retirement_private_defensive_guards_and_phase() {
         ContainerRecord {
             reference,
             revision: 5,
-            slots: ContainerSlots::Chest([Default::default(); 27]),
+            slots: ContainerSlots::Chest(std::array::from_fn(|_| Default::default())),
         },
     );
     assert_eq!(
@@ -488,8 +488,9 @@ fn retirement_private_scalar_schedule_view_and_anchor_survive_detach() {
     let actor = ActorKey::Player(anchor_session);
     let mut inventory = InventoryRecord::empty();
     inventory.crafting_size = domain::CraftingSize::Workbench;
-    a.residents.inventories.insert(actor, inventory);
+    a.residents.inventories.insert(actor, inventory.clone());
     let runtime = ActorRuntime {
+        item_cooldowns: domain::ItemCooldowns::default(),
         drag: None,
         key: actor,
         controls: None,
@@ -1282,9 +1283,9 @@ fn chunk() -> Chunk {
             24
         ],
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(Default::default).take(32).collect(),
+        furnaces: std::iter::repeat_with(Default::default).take(32).collect(),
+        chests: std::iter::repeat_with(Default::default).take(16).collect(),
     }
 }
 fn prepared(generation: u64) -> PreparedChunk {
@@ -1340,6 +1341,7 @@ fn drop_batch() -> DropBatch {
         Dimension::OVERWORLD,
         FiniteVec3::try_new([3.5, 1.5, 3.5]).unwrap(),
         vec![ItemStack {
+            components: None,
             item: 2,
             count: 1,
             durability: 0,
@@ -1890,7 +1892,7 @@ fn ordinary_tick_selects_companion_before_acquire_and_moves_player_after_install
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
-        armor: [Default::default(); 4],
+        armor: std::array::from_fn(|_| Default::default()),
     };
     let companion = CompanionId::try_from_bytes(uuid(2)).unwrap();
     let mut seeded = seed_player(session, &save).unwrap();

@@ -214,7 +214,8 @@ pub(crate) fn settle_command(
     let owner = ServerError::Internal {
         invariant: "placement owner",
     };
-    ctx.read().inventory(actor).ok_or(owner)?;
+    let used_stack =
+        ctx.read().inventory(actor).ok_or(owner)?.slots[usize::from(intent.slot().get())].clone();
     ctx.read().environment().ok_or(owner)?;
     if ctx.source_placement_view_ready(session)? == Some(false) {
         return Ok(CommandDisposition::Refused(RejectReason::InvalidRay));
@@ -234,6 +235,7 @@ pub(crate) fn settle_command(
     if let Err(error) = ctx.transaction().try_place(resolved) {
         return placement_commit_failure(error);
     }
+    crate::rules::cooldowns::start_storage_stack_cooldown(ctx, session, &used_stack)?;
     if let Some((dimension, pos, owner)) = primed_tnt {
         crate::rules::explosions::prime_tnt(ctx, dimension, pos, false, Some(owner))?;
     }
@@ -262,9 +264,16 @@ fn settle_place(
     let Command::PlaceBlock(intent) = envelope.command() else {
         return Err(ServerError::InvalidInput { field: "command" });
     };
+    let used_stack = ctx
+        .read()
+        .inventory(actor)
+        .map(|inventory| inventory.slots[usize::from(intent.slot().get())].clone());
     let resolved = resolve_place(actor, &intent, &ctx.read()).map_err(|_| REFUSAL)?;
     let primed_tnt = resolved.primed_tnt;
     ctx.transaction().try_place(resolved).map_err(|_| REFUSAL)?;
+    if let (ActorKey::Player(session), Some(stack)) = (actor, used_stack) {
+        crate::rules::cooldowns::start_storage_stack_cooldown(ctx, session, &stack)?;
+    }
     if let Some((dimension, pos, owner)) = primed_tnt {
         crate::rules::explosions::prime_tnt(ctx, dimension, pos, false, Some(owner))?;
     }

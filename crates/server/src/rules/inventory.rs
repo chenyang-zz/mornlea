@@ -138,16 +138,13 @@ pub fn settle_damage(
 
 fn equip_armor(record: &mut InventoryRecord) -> bool {
     let selected = usize::from(record.selected.get());
-    let stack = record.slots[selected];
-    let Some((slot, _points)) = armor_slot_for_item(stack.item) else {
+    let Some((slot, _points)) = armor_slot_for_item(record.slots[selected].item) else {
         return false;
     };
-    if stack.count != 1 {
+    if record.slots[selected].count != 1 {
         return false;
     }
-    let worn = record.armor[slot];
-    record.armor[slot] = stack;
-    record.slots[selected] = worn;
+    std::mem::swap(&mut record.armor[slot], &mut record.slots[selected]);
     true
 }
 
@@ -169,9 +166,13 @@ pub(crate) fn admit_command(
     {
         return Ok(CommandDisposition::Refused(RejectReason::PlayerNotReady));
     }
-    let before = *ctx.read().inventory(actor).ok_or(ServerError::Internal {
-        invariant: "inventory admission owner",
-    })?;
+    let before = ctx
+        .read()
+        .inventory(actor)
+        .ok_or(ServerError::Internal {
+            invariant: "inventory admission owner",
+        })?
+        .clone();
     settle_owned(ctx, envelope, session, before)
 }
 
@@ -201,10 +202,11 @@ pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport,
     let session = SessionKey::from_raw(envelope.session())
         .ok_or(ServerError::InvalidInput { field: "session" })?;
     let actor = ActorKey::Player(session);
-    let before = *ctx
+    let before = ctx
         .read()
         .inventory(actor)
-        .ok_or(ServerError::InvalidInput { field: "session" })?;
+        .ok_or(ServerError::InvalidInput { field: "session" })?
+        .clone();
     match settle_owned(ctx, envelope, session, before)? {
         CommandDisposition::Settled(report) => Ok(report),
         CommandDisposition::Refused(_) => Err(ServerError::InvalidInput { field: "inventory" }),
@@ -219,7 +221,7 @@ fn settle_owned(
     before: InventoryRecord,
 ) -> CommandResult {
     let actor = ActorKey::Player(session);
-    let mut after = before;
+    let mut after = before.clone();
     let settled = match envelope.command() {
         Command::SelectHotbar(slot) => {
             after.selected = slot;
@@ -238,7 +240,7 @@ fn settle_owned(
         ));
     }
     if after != before {
-        stage_inventory_change(ctx, actor, before, after)?;
+        stage_inventory_change(ctx, actor, before.clone(), after.clone())?;
     }
     if after != before || matches!(envelope.command(), Command::EquipArmor) {
         ctx.record_inventory_publication_dirty(session);
@@ -272,11 +274,11 @@ mod tests {
         let mut context = TickContext::harness(&mut authority, TickBudget::full());
         let actor = ActorKey::Player(SessionKey::from_raw(1).unwrap());
         let before = InventoryRecord::empty();
-        let current = before.with_selected(HotbarSlot::new(2).unwrap());
-        let after = before.with_selected(HotbarSlot::new(1).unwrap());
-        context.preload_inventory(actor, current);
+        let current = before.clone().with_selected(HotbarSlot::new(2).unwrap());
+        let after = before.clone().with_selected(HotbarSlot::new(1).unwrap());
+        context.preload_inventory(actor, current.clone());
         assert_eq!(
-            stage_inventory_change(&mut context, actor, before, after),
+            stage_inventory_change(&mut context, actor, before.clone(), after.clone()),
             Err(ServerError::Internal {
                 invariant: "inventory staging"
             })
@@ -291,7 +293,7 @@ mod tests {
         let mut context = TickContext::harness(&mut authority, TickBudget::full());
         let actor = ActorKey::Hostile(HostileId::try_new(1).unwrap());
         let before = InventoryRecord::empty();
-        let after = before.with_selected(HotbarSlot::new(1).unwrap());
+        let after = before.clone().with_selected(HotbarSlot::new(1).unwrap());
         assert_eq!(
             stage_inventory_change(&mut context, actor, before, after),
             Err(ServerError::Internal {
@@ -303,6 +305,7 @@ mod tests {
 
     fn armor_piece(item: u16, count: u8, durability: u16) -> ItemStack {
         ItemStack {
+            components: None,
             item,
             count,
             durability,
@@ -315,7 +318,7 @@ mod tests {
             ITEM_IRON_BOOTS, ITEM_IRON_CHESTPLATE, ITEM_IRON_HELMET, ITEM_IRON_LEGGINGS, ITEM_STONE,
         };
 
-        let empty = [ItemStack::default(); ARMOR_SLOTS];
+        let empty = [ItemStack::EMPTY; ARMOR_SLOTS];
         assert_eq!(armor_toughness(&empty), 0.0);
 
         let full_iron = [
@@ -370,23 +373,23 @@ mod tests {
             armor_piece(ITEM_IRON_BOOTS, 1, 195),
         ];
 
-        let mut melee = full_iron;
+        let mut melee = full_iron.clone();
         let melee_out = settle_damage(DamageCause::Melee, 10.0, 15, &mut melee);
         assert!((melee_out - 6.0).abs() < 1e-5);
         assert_eq!(melee[0].durability, 163);
         assert_eq!(melee[1].durability, 238);
 
-        let mut projectile = full_iron;
+        let mut projectile = full_iron.clone();
         let projectile_out = settle_damage(DamageCause::Projectile, 8.0, 15, &mut projectile);
         assert!((projectile_out - 4.48).abs() < 1e-5);
         assert_eq!(projectile[0].durability, 163);
 
-        let mut explosion = full_iron;
+        let mut explosion = full_iron.clone();
         let explosion_out = settle_damage(DamageCause::Explosion, 12.0, 15, &mut explosion);
         assert!((explosion_out - reduced_damage(12.0, 15)).abs() < 1e-5);
         assert_eq!(explosion[0].durability, 162);
 
-        let mut fall = full_iron;
+        let mut fall = full_iron.clone();
         let fall_out = settle_damage(DamageCause::Fall, 6.0, 15, &mut fall);
         assert_eq!(fall_out, 6.0);
         assert_eq!(fall, full_iron);

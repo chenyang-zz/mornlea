@@ -9,7 +9,7 @@ impl MenuSession {
         if stack.item == ITEM_NONE || stack.count == 0 {
             return None;
         }
-        let clicked = stack;
+        let clicked = stack.clone();
         let is_craft_result = self.role(slot).is_some_and(|role| role.is_result());
         let moved = match self.kind {
             MenuKind::Chest => {
@@ -73,7 +73,7 @@ impl MenuSession {
         let Some(output) = self.current_craft_output() else {
             return false;
         };
-        let saved_inventory = self.inventory;
+        let saved_inventory = self.inventory.clone();
         let mut remaining = output;
         let moved = self.insert_into_range(&mut remaining, start, end, true);
         if !moved || remaining.count != 0 {

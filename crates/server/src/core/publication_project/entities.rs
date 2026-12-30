@@ -443,7 +443,7 @@ pub(super) fn emit_drops(
             if visibility.drops.contains(&drop.id())
                 && view.visible_drops.get(&drop.id()) != Some(drop)
             {
-                upserts.push(*drop);
+                upserts.push(drop.clone());
             }
         }
         upserts.sort_by_key(|drop| drop.id());

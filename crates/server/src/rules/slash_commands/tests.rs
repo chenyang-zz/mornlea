@@ -53,7 +53,7 @@ fn admit_player_with_health(
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
-        armor: [ItemStack::default(); 4],
+        armor: [ItemStack::EMPTY; 4],
     };
     let actor = ActorRecord::try_new(
         ActorKey::Player(session),
@@ -130,9 +130,9 @@ fn flat_chunk_with_blocks(blocks: &[(BlockPos, u16)]) -> storage::Chunk {
     storage::Chunk {
         sections,
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(Default::default).take(32).collect(),
+        furnaces: std::iter::repeat_with(Default::default).take(32).collect(),
+        chests: std::iter::repeat_with(Default::default).take(16).collect(),
     }
 }
 
@@ -192,7 +192,12 @@ fn offer_source_chunk_with(
 }
 
 fn offer_source_chunk(state: &mut AuthorityState, key: ChunkKey) {
-    offer_source_chunk_with(state, key, &[], vec![Default::default(); 32]);
+    offer_source_chunk_with(
+        state,
+        key,
+        &[],
+        std::iter::repeat_with(Default::default).take(32).collect(),
+    );
 }
 
 fn persisted_source_authority() -> AuthorityState {
@@ -233,17 +238,15 @@ fn connect_persisted_player(state: &mut AuthorityState, tag: u8, name: &str) -> 
 
 fn full_inventory_with_transient_items() -> InventoryRecord {
     let mut inv = InventoryRecord::empty();
-    inv.slots = [ItemStack {
-        item: ITEM_STONE,
-        count: 64,
-        durability: 0,
-    }; 36];
+    inv.slots = std::array::from_fn(|_| ItemStack::plain(ITEM_STONE, 64, 0));
     inv.carried = ItemStack {
+        components: None,
         item: ITEM_TORCH,
         count: 3,
         durability: 0,
     };
     inv.crafting[0] = ItemStack {
+        components: None,
         item: ITEM_STICK,
         count: 2,
         durability: 0,
@@ -401,6 +404,7 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
     assert_eq!(
         parse_slash_command("/give bone_meal 16"),
         Ok(SlashCommand::Give(ItemStack {
+            components: None,
             item: ITEM_BONE_MEAL,
             count: 16,
             durability: 0,
@@ -409,6 +413,7 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
     assert_eq!(
         parse_slash_command("/give 10"),
         Ok(SlashCommand::Give(ItemStack {
+            components: None,
             item: ITEM_STONE_PICKAXE,
             count: 1,
             durability: 131,
@@ -423,6 +428,7 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
         assert_eq!(
             parse_slash_command(&format!("/give {name}")),
             Ok(SlashCommand::Give(ItemStack {
+                components: None,
                 item,
                 count: 1,
                 durability,
@@ -542,6 +548,7 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
         assert_eq!(
             parse_slash_command(&format!("/give {name} {count}")),
             Ok(SlashCommand::Give(ItemStack {
+                components: None,
                 item,
                 count,
                 durability: 0,
@@ -552,6 +559,7 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
     assert_eq!(
         parse_slash_command("/give white_bed 1"),
         Ok(SlashCommand::Give(ItemStack {
+            components: None,
             item: ITEM_BED,
             count: 1,
             durability: 0,
@@ -637,10 +645,11 @@ fn slash_commands_mutate_world_inventory_and_teleport_with_reset_flag() {
         13_000
     );
 
-    let inv = state.residents().inventories[&ActorKey::Player(session)];
+    let inv = &state.residents().inventories[&ActorKey::Player(session)];
     assert_eq!(
         inv.slots[0],
         ItemStack {
+            components: None,
             item: ITEM_IRON_INGOT,
             count: 12,
             durability: 0,
@@ -1385,7 +1394,7 @@ fn pending_cross_dimension_travel_settles_overflow_before_disconnect_under_persi
         let full_inv = full_inventory_with_transient_items();
         {
             let mut residents = state.residents();
-            residents.inventories.insert(ada_key, full_inv);
+            residents.inventories.insert(ada_key, full_inv.clone());
             let runtime = residents.runtimes.get_mut(&ada_key).expect("ada runtime");
             runtime.drag = Some(sample_drag());
             if let ActorAux::Player { workbench, .. } = &mut runtime.aux {
@@ -1422,7 +1431,7 @@ fn pending_cross_dimension_travel_settles_overflow_before_disconnect_under_persi
         assert_eq!(pending_actor.lifecycle, ActorLifecycle::Pending);
         assert_eq!(pending_actor.dimension, Dimension::DEPTHS);
 
-        let pre_retire_inv = state.residents().inventories[&ada_key];
+        let pre_retire_inv = state.residents().inventories[&ada_key].clone();
         let pre_retire_runtime = state.residents().runtimes[&ada_key].clone();
         let pre_retire_view = state.committed_lease(ada);
 
@@ -1447,7 +1456,7 @@ fn pending_cross_dimension_travel_settles_overflow_before_disconnect_under_persi
         );
 
         assert_eq!(pre_retire_inv.carried, ItemStack::default());
-        assert_eq!(pre_retire_inv.crafting, [ItemStack::default(); 9]);
+        assert_eq!(pre_retire_inv.crafting, [ItemStack::EMPTY; 9]);
         assert_eq!(pre_retire_inv.crafting_size, CraftingSize::Personal);
         assert_eq!(pre_retire_inv.slots, full_inv.slots);
         assert_eq!(pre_retire_runtime.drag, None);
@@ -1508,6 +1517,7 @@ fn pending_cross_dimension_travel_refuses_atomically_when_origin_drops_cannot_fi
             generation: index + 1,
             active: true,
             stack: ItemStack {
+                components: None,
                 item: ITEM_STONE,
                 count: 64,
                 durability: 0,
@@ -1530,7 +1540,7 @@ fn pending_cross_dimension_travel_refuses_atomically_when_origin_drops_cannot_fi
             .advance_source_tick(TickBudget::full(), &mut goals)
             .unwrap();
         let drops = if origin_unloaded {
-            vec![Default::default(); 32]
+            std::iter::repeat_with(Default::default).take(32).collect()
         } else {
             full_drop_slots.clone()
         };
@@ -1544,7 +1554,7 @@ fn pending_cross_dimension_travel_refuses_atomically_when_origin_drops_cannot_fi
         inv.crafting_size = CraftingSize::Personal;
         {
             let mut residents = state.residents();
-            residents.inventories.insert(ada_key, inv);
+            residents.inventories.insert(ada_key, inv.clone());
             let runtime = residents.runtimes.get_mut(&ada_key).expect("ada runtime");
             runtime.drag = Some(sample_drag());
             if origin_unloaded {
@@ -1639,7 +1649,7 @@ fn pending_cross_dimension_travel_repacks_transient_items_without_overflow() {
         &mut state,
         origin_chunk,
         &[(bench_pos, domain::blocks::WORKBENCH)],
-        vec![Default::default(); 32],
+        std::iter::repeat_with(Default::default).take(32).collect(),
     );
     state
         .advance_source_tick(TickBudget::full(), &mut goals)
@@ -1648,16 +1658,19 @@ fn pending_cross_dimension_travel_repacks_transient_items_without_overflow() {
     let ada_key = ActorKey::Player(ada);
     let mut inv = InventoryRecord::empty();
     inv.slots[0] = ItemStack {
+        components: None,
         item: ITEM_STONE,
         count: 10,
         durability: 0,
     };
     inv.carried = ItemStack {
+        components: None,
         item: ITEM_TORCH,
         count: 3,
         durability: 0,
     };
     inv.crafting[0] = ItemStack {
+        components: None,
         item: ITEM_STICK,
         count: 2,
         durability: 0,
@@ -1714,13 +1727,14 @@ fn pending_cross_dimension_travel_repacks_transient_items_without_overflow() {
     assert_eq!(pending_actor.lifecycle, ActorLifecycle::Pending);
     assert_eq!(pending_actor.dimension, Dimension::DEPTHS);
 
-    let repacked = state.residents().inventories[&ada_key];
+    let repacked = state.residents().inventories[&ada_key].clone();
     assert_eq!(repacked.carried, ItemStack::default());
-    assert_eq!(repacked.crafting, [ItemStack::default(); 9]);
+    assert_eq!(repacked.crafting, [ItemStack::EMPTY; 9]);
     assert_eq!(repacked.crafting_size, CraftingSize::Personal);
     assert_eq!(
         repacked.slots[0],
         ItemStack {
+            components: None,
             item: ITEM_STONE,
             count: 10,
             durability: 0,
@@ -1729,6 +1743,7 @@ fn pending_cross_dimension_travel_repacks_transient_items_without_overflow() {
     assert_eq!(
         repacked.slots[1],
         ItemStack {
+            components: None,
             item: ITEM_TORCH,
             count: 3,
             durability: 0,
@@ -1737,6 +1752,7 @@ fn pending_cross_dimension_travel_repacks_transient_items_without_overflow() {
     assert_eq!(
         repacked.slots[2],
         ItemStack {
+            components: None,
             item: ITEM_STICK,
             count: 2,
             durability: 0,

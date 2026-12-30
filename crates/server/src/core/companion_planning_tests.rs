@@ -84,9 +84,10 @@ fn look_hit(value: &Value) -> Option<BlockPos> {
 }
 
 fn inventory(value: &Value) -> [ItemStack; 36] {
-    let mut slots = [ItemStack::default(); 36];
+    let mut slots = [ItemStack::EMPTY; 36];
     for slot in items(value) {
         slots[slot["slot"].as_u64().unwrap() as usize] = ItemStack {
+            components: None,
             item: slot["item"].as_u64().unwrap() as u16,
             count: slot["count"].as_u64().unwrap() as u8,
             durability: slot["durability"].as_u64().unwrap() as u16,
@@ -146,9 +147,9 @@ fn fixture_chunk(input: &Value) -> Chunk {
     Chunk {
         sections,
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(Default::default).take(32).collect(),
+        furnaces: std::iter::repeat_with(Default::default).take(32).collect(),
+        chests: std::iter::repeat_with(Default::default).take(16).collect(),
     }
 }
 
@@ -616,6 +617,7 @@ fn projections_refuse_an_invalid_companion_inventory() {
         .get_mut(&ActorKey::Companion(companion))
         .unwrap()
         .slots[3] = ItemStack {
+        components: None,
         item: 0,
         count: 1,
         durability: 0,
@@ -739,6 +741,7 @@ fn current_world_closed_or_failed_authority_is_outer_error_unchanged() {
 
 pub(crate) fn companion_runtime_record(id: CompanionId) -> ActorRuntime {
     ActorRuntime {
+        item_cooldowns: domain::ItemCooldowns::default(),
         drag: None,
         key: ActorKey::Companion(id),
         controls: None,
@@ -886,7 +889,7 @@ pub(crate) fn clear_companion_inventory(authority: &mut AuthorityState, id: Comp
         .inventories
         .get_mut(&ActorKey::Companion(id))
         .expect("companion inventory")
-        .slots = [ItemStack::default(); 36];
+        .slots = [ItemStack::EMPTY; 36];
 }
 
 pub(crate) fn full_tick_budget() -> crate::contracts::TickBudget {

@@ -38,6 +38,7 @@ fn mixed_resolved_placement_and_inventory_chain_is_atomic() {
             save.current.position = [0.5, 64.0, 0.5];
             save.yaw = std::f32::consts::PI;
             save.inventory.hotbar.slots[0] = ItemStack {
+                components: None,
                 item: 2,
                 count: 2,
                 durability: 0,
@@ -65,13 +66,13 @@ fn mixed_resolved_placement_and_inventory_chain_is_atomic() {
                     BlockObservation::try_new(key, 1, 1, BlockPos::new(0, 65, z), block).unwrap(),
                 );
             }
-            let before = *ctx.read().inventory(actor).unwrap();
-            let mut middle = before;
+            let before = ctx.read().inventory(actor).unwrap().clone();
+            let mut middle = before.clone();
             middle.slots[0].count = 1;
-            let mut after = middle;
-            after.slots[0] = ItemStack::default();
+            let mut after = middle.clone();
+            after.slots[0] = ItemStack::EMPTY;
             if ordinary_first && !stale {
-                ctx.preload_inventory(actor, middle);
+                ctx.preload_inventory(actor, middle.clone());
             }
             let intent = PlacementIntent::try_new(
                 LookAngles::try_new(std::f32::consts::PI, 0.0).unwrap(),
@@ -79,14 +80,24 @@ fn mixed_resolved_placement_and_inventory_chain_is_atomic() {
             )
             .unwrap();
             let resolved = resolve_player_placement(actor, &intent, &ctx.read()).unwrap();
-            ctx.preload_inventory(actor, before);
+            ctx.preload_inventory(actor, before.clone());
             let block_effect = RuleEffect::Blocks(resolved.into_txn());
             let inventory_effect = if ordinary_first {
-                RuleEffect::Inventory(InventoryPatch::try_new(actor, before, middle).unwrap())
+                RuleEffect::Inventory(
+                    InventoryPatch::try_new(actor, before.clone(), middle.clone()).unwrap(),
+                )
             } else {
                 RuleEffect::Inventory(
-                    InventoryPatch::try_new(actor, if stale { before } else { middle }, after)
-                        .unwrap(),
+                    InventoryPatch::try_new(
+                        actor,
+                        if stale {
+                            before.clone()
+                        } else {
+                            middle.clone()
+                        },
+                        after.clone(),
+                    )
+                    .unwrap(),
                 )
             };
             let effects = if ordinary_first {

@@ -30,9 +30,9 @@ fn authority(chunks: i32, actor: bool) -> AuthorityState {
                 24
             ],
             biomes: storage::uniform_biome_sections(0),
-            drops: vec![Default::default(); 32],
-            furnaces: vec![Default::default(); 32],
-            chests: vec![Default::default(); 16],
+            drops: std::iter::repeat_with(Default::default).take(32).collect(),
+            furnaces: std::iter::repeat_with(Default::default).take(32).collect(),
+            chests: std::iter::repeat_with(Default::default).take(16).collect(),
         };
         context.preload_ready_chunk(ReadyChunk::try_new(key(x), 7, 5, chunk).unwrap());
     }
@@ -94,6 +94,7 @@ fn live_commit_captures_all_slots_once_and_pins_old_blocks() {
         match &mut after.slots {
             ContainerSlots::Chest(items) => {
                 items[0] = ItemStack {
+                    components: None,
                     item: 2,
                     count: 3,
                     durability: 0,
@@ -106,6 +107,7 @@ fn live_commit_captures_all_slots_once_and_pins_old_blocks() {
                 progress,
             } => {
                 slots[0] = ItemStack {
+                    components: None,
                     item: 6,
                     count: 2,
                     durability: 0,
@@ -126,6 +128,7 @@ fn live_commit_captures_all_slots_once_and_pins_old_blocks() {
         Dimension::OVERWORLD,
         FiniteVec3::try_new([5.5, 64.5, 5.5]).unwrap(),
         vec![ItemStack {
+            components: None,
             item: 2,
             count: 4,
             durability: 0,
@@ -288,12 +291,13 @@ fn compound_clones_only_touched_ready_owners() {
     )]))
     .unwrap();
     assert_eq!(ready_clones(), 1);
-    let (&actor, &before) = ctx.inventories.iter().next().unwrap();
+    let (&actor, before_ref) = ctx.inventories.iter().next().unwrap();
+    let before = before_ref.clone();
     reset_ready_clones();
     ctx.stage(RuleEffect::Compound(vec![RuleEffect::Inventory(
         InventoryPatch {
             actor,
-            before,
+            before: before.clone(),
             after: before,
         },
     )]))
@@ -493,10 +497,11 @@ fn compound_restores_first_actor_inventory_runtime_and_mining_preimages() {
     ctx.actors.push(unrelated);
     let actors = ctx.actors.clone();
     let slots = ctx.player_slots.clone();
-    let inventory = ctx.inventories[&actor];
-    let mut after_inventory = inventory;
+    let inventory = ctx.inventories[&actor].clone();
+    let mut after_inventory = inventory.clone();
     after_inventory.selected = HotbarSlot::new(1).unwrap();
     let runtime = ActorRuntime {
+        item_cooldowns: domain::ItemCooldowns::default(),
         drag: None,
         key: actor,
         controls: None,
@@ -522,7 +527,7 @@ fn compound_restores_first_actor_inventory_runtime_and_mining_preimages() {
         },
     };
     ctx.runtimes.insert(actor, runtime.clone());
-    let mut last_inventory = after_inventory;
+    let mut last_inventory = after_inventory.clone();
     last_inventory.selected = HotbarSlot::new(2).unwrap();
     let mut after_runtime = runtime.clone();
     after_runtime.reset = !runtime.reset;
@@ -541,8 +546,8 @@ fn compound_restores_first_actor_inventory_runtime_and_mining_preimages() {
         },
         last_tick: ctx.read().tick(),
     };
-    ctx.mining.insert(actor, progress);
-    let mut later_progress = progress;
+    ctx.mining.insert(actor, progress.clone());
+    let mut later_progress = progress.clone();
     later_progress.state = MiningEntry::Active {
         target: BlockPos::new(1, 64, 1),
         observed_block: 4,
@@ -568,8 +573,8 @@ fn compound_restores_first_actor_inventory_runtime_and_mining_preimages() {
             RuleEffect::Actor(appended),
             RuleEffect::Inventory(InventoryPatch {
                 actor,
-                before: inventory,
-                after: after_inventory,
+                before: inventory.clone(),
+                after: after_inventory.clone(),
             }),
             RuleEffect::Inventory(InventoryPatch {
                 actor,
@@ -578,8 +583,8 @@ fn compound_restores_first_actor_inventory_runtime_and_mining_preimages() {
             }),
             RuleEffect::Inventory(InventoryPatch {
                 actor: new_key,
-                before: inventory,
-                after: inventory,
+                before: inventory.clone(),
+                after: inventory.clone(),
             }),
             RuleEffect::Runtime(after_runtime.clone()),
             RuleEffect::Runtime(after_runtime),
@@ -594,7 +599,7 @@ fn compound_restores_first_actor_inventory_runtime_and_mining_preimages() {
             },
             RuleEffect::Mining {
                 actor: new_key,
-                progress: Some(progress),
+                progress: Some(progress.clone()),
             },
         ],
     );
@@ -618,7 +623,7 @@ fn compound_restores_sparse_container_and_viewer_presence() {
     let record = ContainerRecord {
         reference,
         revision: 5,
-        slots: ContainerSlots::Chest([Default::default(); 27]),
+        slots: ContainerSlots::Chest(std::array::from_fn(|_| Default::default())),
     };
     let mut after = record.clone();
     let ContainerSlots::Chest(items) = &mut after.slots else {
@@ -831,7 +836,7 @@ fn compound_work_bounds_precede_validation_and_mutation() {
             record: ContainerRecord {
                 reference: ContainerRef::try_new(key(2).pos, ContainerKind::Chest, 0, 1).unwrap(),
                 revision: 5,
-                slots: ContainerSlots::Chest([Default::default(); 27]),
+                slots: ContainerSlots::Chest(std::array::from_fn(|_| Default::default())),
             },
         };
         4097
@@ -901,7 +906,7 @@ fn compound_work_bounds_precede_validation_and_mutation() {
             record: ContainerRecord {
                 reference: ContainerRef::try_new(key(2).pos, ContainerKind::Chest, 0, 1).unwrap(),
                 revision: 5,
-                slots: ContainerSlots::Chest([Default::default(); 27]),
+                slots: ContainerSlots::Chest(std::array::from_fn(|_| Default::default())),
             },
         };
         4096
@@ -1175,6 +1180,7 @@ fn counter_only_drop_patch_preserves_revision_without_finish() {
         generation: 1,
         active: true,
         stack: storage::ItemStack {
+            components: None,
             item: 2,
             count: 3,
             durability: 0,

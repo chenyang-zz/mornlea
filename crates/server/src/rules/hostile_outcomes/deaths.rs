@@ -139,11 +139,12 @@ pub(super) fn settle_player_death(
         return Err(REFUSAL);
     };
     let view = ctx.read();
-    let before = view.inventory(key).copied().ok_or(REFUSAL)?;
+    let before = view.inventory(key).cloned().ok_or(REFUSAL)?;
     let runtime = view.runtime(key).cloned().ok_or(REFUSAL)?;
     let tick = view.tick();
     let player_delay = environment.tunables.player_drop_pickup_delay_ticks();
-    let (mut after, mut overflow) = crate::rules::menu::clear_inventory_with_crafting(before);
+    let (mut after, mut overflow) =
+        crate::rules::menu::clear_inventory_with_crafting(before.clone());
     let mut drops = Vec::new();
     if let Some(block) = death_block(record.motion.position().get()) {
         let mut rehearsal = view.drop_rehearsal();
@@ -171,7 +172,8 @@ pub(super) fn settle_player_death(
         if stack.item == ITEM_NONE {
             continue;
         }
-        let (next_slots, remainder) = crate::rules::crafting::add_stack(&after.slots, *stack);
+        let (next_slots, remainder) =
+            crate::rules::crafting::add_stack(&after.slots, stack.clone());
         after.slots = next_slots;
         *stack = remainder;
     }
@@ -211,7 +213,7 @@ pub(super) fn settle_player_death(
     body.hunger = domain::survival::MAX_HUNGER;
     body.saturation = domain::survival::INITIAL_SATURATION;
     body.exhaustion = 0.0;
-    body.armor = after.armor;
+    body.armor = after.armor.clone();
     body.current = PlayerLocation {
         dimension: i32::from(dimension.get()),
         position: motion.position().get(),
@@ -240,6 +242,7 @@ pub(super) fn settle_player_death(
     settled_runtime.eating = None;
     settled_runtime.bow = None;
     settled_runtime.drag = None;
+    let cleared_cooldowns = settled_runtime.item_cooldowns.clear();
     let patch = InventoryPatch::try_new(key, before, after).map_err(|_| REFUSAL)?;
     let mut parts = vec![
         RuleEffect::Actor(settled),
@@ -248,11 +251,18 @@ pub(super) fn settle_player_death(
     ];
     parts.extend(drops);
     match ctx.stage(RuleEffect::Compound(parts)) {
-        Ok(()) => Ok(if teleport.is_none() {
-            Settlement::Partial
-        } else {
-            Settlement::Settled
-        }),
+        Ok(()) => {
+            if !cleared_cooldowns.is_empty() {
+                if let ActorKey::Player(session) = key {
+                    let _ = crate::rules::cooldowns::emit_cleared(ctx, session, cleared_cooldowns);
+                }
+            }
+            Ok(if teleport.is_none() {
+                Settlement::Partial
+            } else {
+                Settlement::Settled
+            })
+        }
         Err(_) => Ok(Settlement::Skipped),
     }
 }

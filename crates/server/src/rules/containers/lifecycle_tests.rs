@@ -16,9 +16,9 @@ fn lifecycle_stale_compound_preserves_trusted_failure_identity() {
     let session = SessionKey::from_raw(1).unwrap();
     let actor = ActorKey::Player(session);
     let before = InventoryRecord::empty();
-    let current = before.with_selected(HotbarSlot::new(2).unwrap());
-    let after = before.with_selected(HotbarSlot::new(1).unwrap());
-    context.preload_inventory(actor, current);
+    let current = before.clone().with_selected(HotbarSlot::new(2).unwrap());
+    let after = before.clone().with_selected(HotbarSlot::new(1).unwrap());
+    context.preload_inventory(actor, current.clone());
     let failure = stage_lifecycle_effects(
         &mut context,
         vec![
@@ -103,6 +103,7 @@ fn drop_adapter_ownership_and_preparation_readiness() {
             session,
             1,
             ItemStack {
+                components: None,
                 item: 2,
                 count: 5,
                 durability: 0

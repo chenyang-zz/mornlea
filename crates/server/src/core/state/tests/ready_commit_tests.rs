@@ -176,6 +176,7 @@ fn exhausted_chunk_revision_refuses_changed_effects_and_admits_equal_writes() {
         Dimension::OVERWORLD,
         FiniteVec3::try_new([1.5, 64.5, 1.5]).unwrap(),
         vec![ItemStack {
+            components: None,
             item: 2,
             count: 1,
             durability: 0,
@@ -249,6 +250,7 @@ fn container_and_drop_work_share_revision_and_clear_committed_dirty_flags() {
         panic!("expected chest")
     };
     items[0] = ItemStack {
+        components: None,
         item: 2,
         count: 3,
         durability: 0,
@@ -264,6 +266,7 @@ fn container_and_drop_work_share_revision_and_clear_committed_dirty_flags() {
         Dimension::OVERWORLD,
         FiniteVec3::try_new([2.5, 64.5, 1.5]).unwrap(),
         vec![ItemStack {
+            components: None,
             item: 2,
             count: 1,
             durability: 0,

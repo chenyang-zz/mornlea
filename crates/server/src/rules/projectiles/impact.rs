@@ -86,16 +86,18 @@ pub(super) fn impact_effect(
     let mut parts = vec![remove(before)];
     let (target_kind, dealt) = match (&target, &mut actor.body) {
         (ActorKey::Player(_), ActorBody::Player(body)) => {
-            let current = view.inventory(target).copied().ok_or_else(target_error)?;
+            let current = view.inventory(target).cloned().ok_or_else(target_error)?;
             let mut runtime = target_runtime.take().ok_or_else(target_error)?;
-            let mut updated = current;
+            let mut updated = current.clone();
+            let mut parts_armor = updated.armor.clone();
             let points = inventory::armor_points(&current.armor);
             let effective = inventory::settle_damage(
                 DamageCause::Projectile,
                 gate.damage,
                 points,
-                &mut updated.armor,
+                &mut parts_armor,
             );
+            updated.armor = parts_armor;
             let current_health =
                 domain::survival::resolve_health(body.health, actor.survival.health());
             let new_health = (current_health - effective).clamp(0.0, domain::survival::MAX_HEALTH);
@@ -106,7 +108,7 @@ pub(super) fn impact_effect(
                 inventory::armor_points(&updated.armor),
             )?;
             body.health = new_health;
-            body.armor = updated.armor;
+            body.armor = updated.armor.clone();
             if gate.fresh {
                 runtime.eating = None;
                 runtime.bow = None;

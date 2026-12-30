@@ -167,7 +167,7 @@ impl<'a> TickContext<'a> {
         if current != Some(&patch.before) {
             return Err(RuleReject::StaleObservation);
         }
-        pending.insert(patch.actor, patch.after);
+        pending.insert(patch.actor, patch.after.clone());
         Ok(())
     }
 

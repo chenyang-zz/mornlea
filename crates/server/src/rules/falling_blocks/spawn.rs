@@ -157,11 +157,7 @@ fn break_stalagmite(
             },
             dimension,
             origin,
-            vec![ItemStack {
-                item: ITEM_POINTED_DRIPSTONE,
-                count: 1,
-                durability: 0,
-            }],
+            vec![ItemStack::plain(ITEM_POINTED_DRIPSTONE, 1, 0)],
             pickup_delay,
         )
         .map_err(|_| ServerError::Internal {

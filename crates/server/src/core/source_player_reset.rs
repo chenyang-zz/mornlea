@@ -62,6 +62,7 @@ pub(crate) fn begin_reset(
     runtime.freeze_ticks = 0;
     runtime.eating = None;
     runtime.bow = None;
+    runtime.item_cooldowns.clear();
     Ok(())
 }
 
@@ -124,11 +125,7 @@ mod tests {
     fn pair() -> (ActorRecord, ActorRuntime, InventoryRecord) {
         let mut saved_inventory = Inventory::default();
         saved_inventory.hotbar.selected = 2;
-        saved_inventory.hotbar.slots[2] = ItemStack {
-            item: 5,
-            count: 7,
-            durability: 0,
-        };
+        saved_inventory.hotbar.slots[2] = ItemStack::plain(5, 7, 0);
         let save = PlayerSave {
             player_id: PlayerId::from_bytes([1; 16]),
             revision: 9,
@@ -151,7 +148,7 @@ mod tests {
             respawn_present: true,
             respawn_dimension: 0,
             respawn_position: [10.0, 64.0, 11.0],
-            armor: [ItemStack::default(); 4],
+            armor: [ItemStack::EMPTY; 4],
         };
         let seeded = seed_player(SessionKey::from_raw(1).unwrap(), &save).unwrap();
         let mut actor = seeded.actor;
@@ -164,6 +161,7 @@ mod tests {
         actor.survival = survival(7, 9, 3);
         let runtime = ActorRuntime {
             drag: None,
+            item_cooldowns: domain::ItemCooldowns::default(),
             key: actor.key,
             controls: Some(PlayerControl::new(PlayerControlParts {
                 movement: Movement {
@@ -211,11 +209,7 @@ mod tests {
             },
         };
         let mut inventory = seeded.inventory;
-        inventory.crafting[0] = ItemStack {
-            item: 5,
-            count: 2,
-            durability: 0,
-        };
+        inventory.crafting[0] = ItemStack::plain(5, 2, 0);
         (actor, runtime, inventory)
     }
     fn survival(health: u8, hunger: u8, oxygen: u16) -> SurvivalState {
@@ -251,12 +245,13 @@ mod tests {
         runtime.freeze_ticks = 0;
         runtime.eating = None;
         runtime.bow = None;
+        runtime.item_cooldowns.clear();
         (actor, runtime)
     }
     #[test]
     fn recovery_prepared_owner_double_maps_every_field() {
         let (mut actor, mut runtime, inventory) = pair();
-        let inventory_before = inventory;
+        let inventory_before = inventory.clone();
         let raw_ack = 3;
         let ever_spawned = true;
         let want = expected(actor.clone(), runtime.clone(), [-31.5, 321.0, 48.5]);

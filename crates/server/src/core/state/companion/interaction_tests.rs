@@ -50,9 +50,9 @@ fn floor_chunk(blocks: &[(i32, i32, i32, u16)]) -> Chunk {
     let mut chunk = Chunk {
         sections: vec![empty; 24],
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(Default::default).take(32).collect(),
+        furnaces: std::iter::repeat_with(Default::default).take(32).collect(),
+        chests: std::iter::repeat_with(Default::default).take(16).collect(),
     };
     for section in &mut chunk.sections[..4] {
         section.single = STONE;
@@ -189,6 +189,7 @@ fn add_companion(
 
 fn companion_runtime(id: CompanionId) -> ActorRuntime {
     ActorRuntime {
+        item_cooldowns: domain::ItemCooldowns::default(),
         drag: None,
         key: ActorKey::Companion(id),
         controls: None,
@@ -252,6 +253,7 @@ fn chat(text: &str) -> PlayIntent {
 
 fn stack(item: u16, count: u8) -> ItemStack {
     ItemStack {
+        components: None,
         item,
         count,
         durability: 0,
@@ -260,15 +262,15 @@ fn stack(item: u16, count: u8) -> ItemStack {
 
 fn inventory_with(slots: &[(usize, ItemStack)]) -> InventoryRecord {
     let mut inventory = InventoryRecord::empty();
-    for &(slot, value) in slots {
-        inventory.slots[slot] = value;
+    for (slot, value) in slots {
+        inventory.slots[*slot] = value.clone();
     }
     inventory
 }
 
 fn full_of_stone() -> InventoryRecord {
     let mut inventory = InventoryRecord::empty();
-    inventory.slots = [stack(ITEM_STONE, 64); 36];
+    inventory.slots = std::array::from_fn(|_| stack(ITEM_STONE, 64));
     inventory
 }
 
@@ -289,7 +291,7 @@ impl Harness {
         let mut a = world(blocks, &definitions);
         let session = Some(logged(&mut a));
         for ((id, _), position, inventory) in companions {
-            add_companion(&mut a, *id, *position, *inventory);
+            add_companion(&mut a, *id, *position, inventory.clone());
             a.residents
                 .runtimes
                 .insert(ActorKey::Companion(*id), companion_runtime(*id));
@@ -433,11 +435,11 @@ impl Harness {
     }
 
     fn inventory(&self, id: CompanionId) -> InventoryRecord {
-        *self
-            .a
+        self.a
             .residents
             .inventories
             .get(&ActorKey::Companion(id))
+            .cloned()
             .expect("companion inventory")
     }
 
@@ -646,7 +648,7 @@ fn place_into_an_occupied_target_fails_world_changed_with_inventory_identical() 
     let inventory = inventory_with(&[(0, stack(ITEM_DIRT, 2)), (7, stack(ITEM_STONE, 9))]);
     let mut h = Harness::new(
         &[(10, 0, 8, STONE)],
-        &[((id, name), [9.5, 0.0, 8.5], inventory)],
+        &[((id, name), [9.5, 0.0, 8.5], inventory.clone())],
     );
     h.run_plan("阿木", id, vec![place(10, 0, 8)], 5);
     h.run_to_end(id, 60);
@@ -815,7 +817,7 @@ fn timeout_during_mine_is_timed_out() {
 fn timeout_during_place_is_timed_out_with_inventory_identical() {
     let (id, name) = amu();
     let inventory = inventory_with(&[(0, stack(ITEM_DIRT, 2))]);
-    let mut h = Harness::new(&[], &[((id, name), [9.5, 0.0, 8.5], inventory)]);
+    let mut h = Harness::new(&[], &[((id, name), [9.5, 0.0, 8.5], inventory.clone())]);
     h.run_plan("阿木", id, vec![place(10, 0, 8)], 5);
     while !h.a.companion.runners[&id].interaction_ready() {
         h.step();
@@ -894,7 +896,7 @@ fn consecutive_mine_steps_each_start_fresh() {
 fn place_without_the_planned_item_fails_inventory_full() {
     let (id, name) = amu();
     let inventory = inventory_with(&[(0, stack(ITEM_STONE, 5)), (12, stack(ITEM_STONE, 64))]);
-    let mut h = Harness::new(&[], &[((id, name), [9.5, 0.0, 8.5], inventory)]);
+    let mut h = Harness::new(&[], &[((id, name), [9.5, 0.0, 8.5], inventory.clone())]);
     h.run_plan("阿木", id, vec![place(10, 0, 8)], 5);
     let ticks = h.run_to_end(id, 60);
     assert!(
@@ -916,13 +918,18 @@ fn place_without_the_planned_item_fails_inventory_full() {
 fn pickaxe_mines_coal_with_one_durability_of_wear() {
     let (id, name) = amu();
     let pickaxe = ItemStack {
+        components: None,
         item: ITEM_STONE_PICKAXE,
         count: 1,
         durability: 131,
     };
     let mut h = Harness::new(
         &[(10, 0, 8, COAL_ORE)],
-        &[((id, name), [9.5, 0.0, 8.5], inventory_with(&[(0, pickaxe)]))],
+        &[(
+            (id, name),
+            [9.5, 0.0, 8.5],
+            inventory_with(&[(0, pickaxe.clone())]),
+        )],
     );
     h.run_plan("阿木", id, vec![mine(10, 0, 8)], 5);
     h.run_to_end(id, 120);
@@ -949,13 +956,18 @@ fn one_tick_leaves_mine_with_iron_hoe_completes_without_world_changed() {
     const ITEM_LEAVES: u16 = 22;
     let (id, name) = amu();
     let hoe = ItemStack {
+        components: None,
         item: domain::items::ITEM_IRON_HOE,
         count: 1,
         durability: 250,
     };
     let mut h = Harness::new(
         &[(10, 0, 8, LEAVES)],
-        &[((id, name), [9.5, 0.0, 8.5], inventory_with(&[(0, hoe)]))],
+        &[(
+            (id, name),
+            [9.5, 0.0, 8.5],
+            inventory_with(&[(0, hoe.clone())]),
+        )],
     );
     h.run_plan("阿木", id, vec![mine(10, 0, 8)], 5);
     h.run_to_end(id, 60);
@@ -1063,10 +1075,10 @@ fn storage_inventory(inventory: &InventoryRecord) -> storage::Inventory {
     stored
         .hotbar
         .slots
-        .copy_from_slice(&inventory.slots[..storage::HOTBAR_SLOTS]);
+        .clone_from_slice(&inventory.slots[..storage::HOTBAR_SLOTS]);
     stored
         .backpack
-        .copy_from_slice(&inventory.slots[storage::HOTBAR_SLOTS..]);
+        .clone_from_slice(&inventory.slots[storage::HOTBAR_SLOTS..]);
     stored
 }
 
@@ -1389,7 +1401,7 @@ fn player_state(h: &Harness) -> (InventoryRecord, [f32; 3], Option<MiningProgres
             .expect("player actor");
     assert_eq!(actor.lifecycle, ActorLifecycle::Active);
     (
-        h.a.residents.inventories[&key],
+        h.a.residents.inventories[&key].clone(),
         actor.motion.position().get(),
         h.a.residents.mining.get(&key).cloned(),
     )
@@ -1436,7 +1448,7 @@ fn companion_failure_leaves_a_mining_player_untouched() {
     assert_eq!(failing.block(pos(3, 0, 5)), Some(STONE));
     assert_eq!(inventory.slots[4], stack(ITEM_DIRT, 9));
     assert_eq!(
-        (inventory, position, mining),
+        (inventory, position, Some(progress)),
         player_state(&control),
         "the companion failure changes nothing on the player"
     );

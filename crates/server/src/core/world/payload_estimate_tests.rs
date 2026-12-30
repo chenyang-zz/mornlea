@@ -22,9 +22,9 @@ fn chunk(section: ContainerSnapshot) -> Chunk {
     Chunk {
         sections,
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(Default::default).take(32).collect(),
+        furnaces: std::iter::repeat_with(Default::default).take(32).collect(),
+        chests: std::iter::repeat_with(Default::default).take(16).collect(),
     }
 }
 fn ready(section: ContainerSnapshot) -> ReadyChunk {
@@ -165,11 +165,12 @@ fn physical_slot_values_do_not_change_fixed_source_estimate() {
     containers.furnaces[0].generation = 1;
     containers.furnaces[0].active = true;
     containers.furnaces[0].block_index = 1;
-    let mut drops = DropState::new(key(), [Default::default(); 32]);
+    let mut drops = DropState::new(key(), std::array::from_fn(|_| Default::default()));
     drops.slots[31] = storage::DropSlot {
         generation: 19,
         active: true,
         stack: storage::ItemStack {
+            components: None,
             item: 2,
             count: 1,
             durability: 0,

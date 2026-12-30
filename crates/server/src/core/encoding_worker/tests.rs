@@ -36,9 +36,9 @@ fn source(x: i32) -> ReadyChunk {
                 24
             ],
             biomes: storage::uniform_biome_sections(0),
-            drops: vec![Default::default(); 32],
-            furnaces: vec![Default::default(); 32],
-            chests: vec![Default::default(); 16],
+            drops: std::iter::repeat_with(Default::default).take(32).collect(),
+            furnaces: std::iter::repeat_with(Default::default).take(32).collect(),
+            chests: std::iter::repeat_with(Default::default).take(16).collect(),
         },
     )
     .unwrap()
@@ -667,7 +667,10 @@ fn captured_source_slots_remain_immutable_while_actual_network_sections_stay_equ
     let (mut pool, gate, entries, counts) = gated(1, Some(1));
     let _release = ReleaseOnDrop(gate.clone());
     let mut source = source(0);
-    let mut slots = DropState::new(source.key, source.drop_slots().try_into().unwrap());
+    let mut slots = DropState::new(
+        source.key,
+        std::array::from_fn(|i| source.drop_slots()[i].clone()),
+    );
     let old = source.capture(Some(&slots), None);
     let old_id = pool.start_encode(old.clone()).unwrap();
     entries.recv_timeout(Duration::from_secs(5)).unwrap();

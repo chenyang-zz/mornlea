@@ -11,22 +11,21 @@ pub(crate) fn clear_inventory_on_close(
 ) -> (InventoryRecord, Vec<ItemStack>) {
     let mut drops = Vec::new();
     if inventory.carried.item != ITEM_NONE && inventory.carried.count > 0 {
-        let (slots, leftover) = insert_into_inventory(inventory.slots, inventory.carried);
+        let carried = std::mem::take(&mut inventory.carried);
+        let (slots, leftover) = insert_into_inventory(inventory.slots, carried);
         inventory.slots = slots;
-        inventory.carried = ItemStack::default();
         if leftover.item != ITEM_NONE && leftover.count > 0 {
             drops.push(leftover);
         }
     }
     if clear_crafting {
         for cell in &mut inventory.crafting {
-            if cell.item == ITEM_NONE || cell.count == 0 {
-                *cell = ItemStack::default();
+            let taken = std::mem::take(cell);
+            if taken.item == ITEM_NONE || taken.count == 0 {
                 continue;
             }
-            let (slots, leftover) = insert_into_inventory(inventory.slots, *cell);
+            let (slots, leftover) = insert_into_inventory(inventory.slots, taken);
             inventory.slots = slots;
-            *cell = ItemStack::default();
             if leftover.item != ITEM_NONE && leftover.count > 0 {
                 drops.push(leftover);
             }

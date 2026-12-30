@@ -32,7 +32,10 @@ fn resolve_companion_place_inner(
     if placement_overlaps_body(block, target, basis.position, basis.body_height) {
         return Err(RuleReject::Wire(RejectReason::Occupied));
     }
-    let inventory = *view.inventory(key).ok_or(RuleReject::StaleObservation)?;
+    let inventory = view
+        .inventory(key)
+        .ok_or(RuleReject::StaleObservation)?
+        .clone();
     let after = consume_first_item(&inventory, item).ok_or(RuleReject::StaleObservation)?;
 
     let txn = BlockTxn {
@@ -93,8 +96,11 @@ fn resolve_companion_mine_inner(
         return Err(RuleReject::StaleObservation);
     }
     let observed = hit.observed;
-    let inventory = *view.inventory(key).ok_or(RuleReject::StaleObservation)?;
-    let held = inventory.slots[usize::from(inventory.selected.get())];
+    let inventory = view
+        .inventory(key)
+        .ok_or(RuleReject::StaleObservation)?
+        .clone();
+    let held = &inventory.slots[usize::from(inventory.selected.get())];
     let spec = block_mining_spec(observed.block);
     if spec.hardness < 0.0 {
         return Err(RuleReject::Wire(RejectReason::ProtectedBlock));

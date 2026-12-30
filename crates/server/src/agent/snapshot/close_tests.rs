@@ -59,11 +59,7 @@ fn leased_registry() -> (SnapshotRegistry, Vec<SnapshotLease>) {
             position,
             look,
             task_status: SnapshotTaskStatusText::idle(),
-            inventory: [ItemStack {
-                item: 0,
-                count: 0,
-                durability: 0,
-            }; 36],
+            inventory: [ItemStack::EMPTY; 36],
         },
         online_players: Vec::new(),
         chunk_revisions: Vec::new(),

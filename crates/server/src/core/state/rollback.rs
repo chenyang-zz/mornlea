@@ -143,7 +143,7 @@ impl CompoundUndo {
     fn capture_inventory(&mut self, context: &TickContext<'_>, actor: ActorKey) {
         self.inventories
             .entry(actor)
-            .or_insert_with(|| context.inventories.get(&actor).copied());
+            .or_insert_with(|| context.inventories.get(&actor).cloned());
     }
 
     fn capture_container(

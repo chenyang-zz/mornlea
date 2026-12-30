@@ -46,11 +46,7 @@ pub(super) fn collect_water(
         BlockWrite::try_new(hit.observed, replacement).map_err(|_| trusted("tool preparation"))?;
     Ok((
         vec![write],
-        ItemStack {
-            item: filled_item,
-            count: 1,
-            durability: 0,
-        },
+        ItemStack::with_components(filled_item, 1, 0, stack.components),
     ))
 }
 
@@ -97,10 +93,6 @@ pub(super) fn place_water(
         BlockWrite::try_new(target_obs, replacement).map_err(|_| trusted("tool preparation"))?;
     Ok((
         vec![write],
-        ItemStack {
-            item: ITEM_EMPTY_BUCKET,
-            count: 1,
-            durability: 0,
-        },
+        ItemStack::with_components(ITEM_EMPTY_BUCKET, 1, 0, stack.components),
     ))
 }

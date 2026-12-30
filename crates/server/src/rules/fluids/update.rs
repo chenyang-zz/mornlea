@@ -17,11 +17,7 @@ fn fluid_wash_outputs(
         Some(domain::blocks::BlockId::SoulTorch) => Some(domain::items::ITEM_SOUL_TORCH),
         _ => None,
     } {
-        return Some(vec![ItemStack {
-            item,
-            count: 1,
-            durability: 0,
-        }]);
+        return Some(vec![ItemStack::plain(item, 1, 0)]);
     }
     environment_plant_outputs(seed, now, dimension, pos, block)
 }

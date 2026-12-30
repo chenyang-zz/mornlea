@@ -43,6 +43,7 @@ fn saved(tag: u8) -> PlayerSave {
     save.exhaustion = 0.25;
     save.inventory.hotbar.selected = 3;
     save.inventory.hotbar.slots[3] = storage::ItemStack {
+        components: None,
         item: 1,
         count: 7,
         durability: 0,
@@ -77,9 +78,9 @@ fn compact(kind: u8) -> Chunk {
             24
         ],
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(Default::default).take(32).collect(),
+        furnaces: std::iter::repeat_with(Default::default).take(32).collect(),
+        chests: std::iter::repeat_with(Default::default).take(16).collect(),
     };
     if kind == 1 {
         chunk.sections[7].single = 1;
@@ -95,6 +96,7 @@ fn compact(kind: u8) -> Chunk {
         chunk.chests[0].active = true;
         chunk.chests[0].block_index = 4096;
         chunk.chests[0].items[0] = storage::ItemStack {
+            components: None,
             item: 1,
             count: 3,
             durability: 0,
@@ -364,15 +366,15 @@ fn missing_registration_separates_canonical_body_and_explicit_runtime() {
     );
     assert_eq!(
         a.residents.inventories[&p.key].slots,
-        [Default::default(); 36]
+        std::array::from_fn(|_| Default::default())
     );
     assert_eq!(
         a.residents.inventories[&p.key].armor,
-        [Default::default(); 4]
+        std::array::from_fn(|_| Default::default())
     );
     assert_eq!(
         a.residents.inventories[&p.key].crafting,
-        [Default::default(); 9]
+        std::array::from_fn(|_| Default::default())
     );
     let entry = &a.source_players.entries[&s];
     assert!(!entry.ever_spawned);
@@ -472,7 +474,7 @@ fn source_pending_commands_publish_original_owner_rejections() {
     let (mut a, s) = fixture();
     let foreign = register(&mut a, 2, Some(saved(2)));
     let actor = ActorKey::Player(s);
-    let pack = a.residents.inventories[&actor];
+    let pack = a.residents.inventories[&actor].clone();
     let old_look = player(&a, s).look;
     let look = LookAngles::try_new(1.2, 0.3).unwrap();
     let control = domain::PlayerControl::new(domain::PlayerControlParts {
@@ -2217,7 +2219,7 @@ fn ctx_reset_partial_mutation_returns_after_context_drop() {
     {
         let mut c = TickContext::for_tick(&mut a, TickBudget::full());
         ctx_seed_transients(&mut c, &[s, other]);
-        other_mining = c.mining[&ActorKey::Player(other)];
+        other_mining = c.mining[&ActorKey::Player(other)].clone();
         want = ctx_expected(&c, s);
         c.begin_source_player_reset(s, &book.entries[&s].restore)
             .unwrap();
@@ -2616,7 +2618,7 @@ fn ctx_death_snapshot(c: &TickContext<'_>) -> String {
         (
             c.drops
                 .iter()
-                .map(|(k, v)| (*k, v.slots, v.dirty, v.records()))
+                .map(|(k, v)| (*k, v.slots.clone(), v.dirty, v.records()))
                 .collect::<Vec<_>>(),
             &c.dirty_chunks,
             c.ready
@@ -2673,6 +2675,7 @@ fn ctx_death_refuse(
 }
 fn ctx_death_stack(count: u8) -> storage::ItemStack {
     storage::ItemStack {
+        components: None,
         item: 2,
         count,
         durability: 0,
@@ -2885,7 +2888,7 @@ fn ctx_death_fills_stats_and_cleans_only_owned_state() {
         c.sleep_record.clone(),
         c.viewers.clone(),
         c.sleep_record_touched,
-        c.mining[&ActorKey::Player(other)],
+        c.mining[&ActorKey::Player(other)].clone(),
     );
     let book_before = ctx_book_snapshot(&book, s);
     assert_eq!(
@@ -2908,7 +2911,7 @@ fn ctx_death_fills_stats_and_cleans_only_owned_state() {
             c.sleep_record.clone(),
             c.viewers.clone(),
             c.sleep_record_touched,
-            c.mining[&ActorKey::Player(other)]
+            c.mining[&ActorKey::Player(other)].clone()
         ),
         before
     );
@@ -2939,14 +2942,14 @@ fn ctx_death_repack_is_lossless_or_hard_failure() {
         let mut inventory = InventoryRecord::empty();
         inventory.crafting_size = domain::CraftingSize::Workbench;
         if impossible {
-            inventory.slots = [ctx_death_stack(64); 36];
+            inventory.slots = std::array::from_fn(|_| ctx_death_stack(64));
             inventory.crafting[0] = ctx_death_stack(1);
         } else {
-            inventory.crafting = [ctx_death_stack(1); 9];
+            inventory.crafting = std::array::from_fn(|_| ctx_death_stack(1));
         }
         a.residents
             .inventories
-            .insert(ActorKey::Player(s), inventory);
+            .insert(ActorKey::Player(s), inventory.clone());
         let book = std::mem::take(&mut a.source_players);
         let mut c = TickContext::for_tick(&mut a, TickBudget::full());
         let body = c.actors[c.player_slots[&s]].body.clone();
@@ -2957,7 +2960,7 @@ fn ctx_death_repack_is_lossless_or_hard_failure() {
                 Ok(ctx_death_result(Dimension::DEPTHS, None))
             );
             let after = &c.inventories[&ActorKey::Player(s)];
-            assert_eq!(after.crafting, [Default::default(); 9]);
+            assert_eq!(after.crafting, std::array::from_fn(|_| Default::default()));
             assert_eq!(after.crafting_size, domain::CraftingSize::Personal);
         } else {
             assert_eq!(
@@ -2967,7 +2970,7 @@ fn ctx_death_repack_is_lossless_or_hard_failure() {
             let after = &c.inventories[&ActorKey::Player(s)];
             let mut expected = inventory;
             expected.slots[0] = ctx_death_stack(9);
-            expected.crafting = [Default::default(); 9];
+            expected.crafting = std::array::from_fn(|_| Default::default());
             expected.crafting_size = domain::CraftingSize::Personal;
             assert_eq!(*after, expected);
             assert_eq!(
@@ -2986,14 +2989,14 @@ fn ctx_death_repack_is_lossless_or_hard_failure() {
 fn ctx_death_full_drops(k: ChunkKey) -> super::super::drop_store::DropState {
     super::super::drop_store::DropState::new(
         k,
-        [storage::DropSlot {
+        std::array::from_fn(|_| storage::DropSlot {
             generation: 1,
             active: true,
             stack: ctx_death_stack(64),
             block_index: domain::chunk_block_index(BlockPos::new(8, 65, 8)),
             age_ticks: 0,
             pickup_delay_ticks: 0,
-        }; 32],
+        }),
     )
 }
 fn ctx_death_total(c: &TickContext<'_>, s: SessionKey) -> u32 {
@@ -3037,7 +3040,7 @@ fn ctx_death_ring_previews_clear_only_accepted_slots() {
         inventory.armor[0] = ctx_death_stack(1);
         a.residents
             .inventories
-            .insert(ActorKey::Player(s), inventory);
+            .insert(ActorKey::Player(s), inventory.clone());
         let current = key(Dimension::OVERWORLD, 0, 0);
         let neighbor = key(Dimension::OVERWORLD, 1, 0);
         a.residents
@@ -3052,7 +3055,7 @@ fn ctx_death_ring_previews_clear_only_accepted_slots() {
         let mut c = TickContext::for_tick(&mut a, TickBudget::full());
         let before = ctx_death_snapshot(&c);
         let total = ctx_death_total(&c, s);
-        let full = c.drops[&current].slots;
+        let full = c.drops[&current].slots.clone();
         let delay = c
             .environment
             .as_ref()
@@ -3066,7 +3069,7 @@ fn ctx_death_ring_previews_clear_only_accepted_slots() {
             dimension,
             [8.5, 65., 8.5],
             delay,
-            inventory,
+            inventory.clone(),
         )
         .unwrap();
         assert_eq!(ctx_death_snapshot(&c), before);
@@ -3373,7 +3376,7 @@ fn ctx_death_ready_cap_precedes_enumeration_and_drop_returns() {
     let book = std::mem::take(&mut a.source_players);
     let before_book = ctx_book_snapshot(&book, s);
     let allocations = ctx_allocations(player(&a, s), &a.residents.runtimes[&ActorKey::Player(s)]);
-    let inventory = a.residents.inventories[&ActorKey::Player(s)];
+    let inventory = a.residents.inventories[&ActorKey::Player(s)].clone();
     let want;
     let reset;
     {
@@ -3557,6 +3560,7 @@ fn ctx_death_consumer_sorted_restart_is_once() {
         });
         let mut inventory = InventoryRecord::empty();
         inventory.slots[0] = storage::ItemStack {
+            components: None,
             item: if session == s { 1 } else { 2 },
             count: 1,
             durability: 0,
@@ -5382,6 +5386,7 @@ fn pending_fixture(kind: PendingEntity) -> (AuthorityState, SessionKey, SessionK
             if matches!(kind, PendingEntity::Passive) {
                 context
                     .stage(RuleEffect::Runtime(ActorRuntime {
+                        item_cooldowns: domain::ItemCooldowns::default(),
                         drag: None,
                         key: ActorKey::Passive(PassiveId::try_new(1).unwrap()),
                         controls: None,
@@ -5699,6 +5704,7 @@ fn pending_entities_keep_remote_drop_owner_active_gates() {
             id,
             position: FiniteVec3::try_new([39.5, 64.5, 0.5]).unwrap(),
             stack: storage::ItemStack {
+                components: None,
                 item: 1,
                 count: 3,
                 durability: 0,
@@ -5721,7 +5727,7 @@ fn pending_entities_keep_remote_drop_owner_active_gates() {
             }
         })
         .flatten()
-        .copied()
+        .cloned()
         .collect();
     assert_eq!(
         values,

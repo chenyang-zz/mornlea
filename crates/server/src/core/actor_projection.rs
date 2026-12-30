@@ -34,7 +34,7 @@ pub fn project_player(
     output.hunger = actor.survival.hunger();
     if let Some(inventory) = inventory {
         project_inventory(&mut output.inventory, inventory);
-        output.armor = inventory.armor;
+        output.armor = inventory.armor.clone();
     }
     if let Some(runtime) = runtime {
         if runtime.key != actor.key {
@@ -141,8 +141,8 @@ pub fn project_passive(actor: &ActorRecord) -> Result<PassiveMob, ServerError> {
 }
 
 fn project_inventory(output: &mut Inventory, inventory: &InventoryRecord) {
-    output.hotbar.slots.copy_from_slice(&inventory.slots[..9]);
-    output.backpack.copy_from_slice(&inventory.slots[9..36]);
+    output.hotbar.slots.clone_from_slice(&inventory.slots[..9]);
+    output.backpack.clone_from_slice(&inventory.slots[9..36]);
     output.hotbar.selected = inventory.selected.get();
 }
 

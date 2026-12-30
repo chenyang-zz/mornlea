@@ -60,7 +60,7 @@ fn actor_basis(view: &AuthorityReadView<'_>, actor: ActorKey) -> Option<ActorBas
     let position = record.motion.position().get();
     let eye_height = actor_eye_height(view, actor, tunables.eye_height());
     let body_height = actor_body_height(view, actor);
-    let inventory = *view.inventory(actor)?;
+    let inventory = view.inventory(actor)?.clone();
     Some(ActorBasis {
         dimension: record.dimension,
         position,
@@ -99,7 +99,7 @@ fn write_mining(
     record: MiningProgress,
     prior: Option<MiningProgress>,
 ) -> PhaseReport {
-    let applied = usize::from(prior != Some(record));
+    let applied = usize::from(prior.as_ref() != Some(&record));
     if applied != 0 {
         ctx.set_mining_in_place(record.actor, Some(record));
     }
@@ -187,16 +187,16 @@ fn run_human(
     bow_drawn: bool,
 ) -> Result<PhaseReport, ServerError> {
     if bow_drawn || !control.actions().primary {
-        let prior = ctx.read().mining(actor).copied();
+        let prior = ctx.read().mining(actor).cloned();
         return Ok(clear_mining(ctx, actor, prior));
     }
     let view = ctx.read();
-    let prior = view.mining(actor).copied();
+    let prior = view.mining(actor).cloned();
     let Some(basis) = actor_basis(&view, actor) else {
         return Ok(clear_mining(ctx, actor, prior));
     };
     let tick = view.tick();
-    let (prior_swing, delay) = swing_from_prior(prior, basis.dimension);
+    let (prior_swing, delay) = swing_from_prior(prior.clone(), basis.dimension);
     if delay > 0 {
         let remaining = delay - 1;
         return if remaining > 0 {
@@ -249,7 +249,7 @@ fn run_human(
     )?
     .eye_in_water;
     let slot = basis.inventory.selected;
-    let stack = basis.inventory.slots[usize::from(slot.get())];
+    let stack = basis.inventory.slots[usize::from(slot.get())].clone();
     match step_mining(
         prior_swing,
         0,
@@ -346,7 +346,7 @@ pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport,
     match actor {
         ActorKey::Player(session) => {
             if ctx.mining_suppressed(actor) {
-                let prior = ctx.read().mining(actor).copied();
+                let prior = ctx.read().mining(actor).cloned();
                 return Ok(clear_mining(ctx, actor, prior));
             }
             let view = ctx.read();
@@ -373,7 +373,7 @@ pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport,
                     )
                 })
             {
-                let prior = view.mining(actor).copied();
+                let prior = view.mining(actor).cloned();
                 return Ok(clear_mining(ctx, actor, prior));
             }
             let held = view.runtime(actor).and_then(|record| record.controls);
@@ -381,7 +381,7 @@ pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport,
                 .runtime(actor)
                 .is_some_and(|record| record.bow.is_some());
             let Some(control) = held else {
-                let prior = ctx.read().mining(actor).copied();
+                let prior = ctx.read().mining(actor).cloned();
                 return Ok(clear_mining(ctx, actor, prior));
             };
             run_human(ctx, actor, control, bow_drawn)

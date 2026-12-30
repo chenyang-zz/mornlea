@@ -72,11 +72,12 @@ fn resolve_place_inner(
 ) -> Result<ResolvedPlacement, PlacementResolveFailure> {
     use PlacementResolveFailure::{Refused, Trusted};
     let basis = actor_basis(view, actor).map_err(Trusted)?;
-    let inventory = *view
+    let inventory = view
         .inventory(actor)
-        .ok_or(Trusted(RuleReject::StaleObservation))?;
+        .ok_or(Trusted(RuleReject::StaleObservation))?
+        .clone();
     let slot = usize::from(intent.slot().get());
-    let held = inventory.slots[slot];
+    let held = inventory.slots[slot].clone();
     if held.item == ITEM_FLINT_AND_STEEL {
         return flint_and_steel::resolve_flint_and_steel(
             actor, intent, view, basis, inventory, slot, held,

@@ -62,6 +62,7 @@ fn trusted(invariant: &'static str) -> ToolFailure {
 
 struct ToolPrepared {
     txn: BlockTxn,
+    used_stack: ItemStack,
     till: bool,
     bucket: bool,
 }
@@ -111,11 +112,13 @@ fn selected(
     view: &AuthorityReadView<'_>,
     actor: ActorKey,
 ) -> Result<(InventoryRecord, usize, ItemStack), ToolFailure> {
-    let inventory = *view
+    let inventory = view
         .inventory(actor)
-        .ok_or_else(|| trusted("tool inventory"))?;
+        .ok_or_else(|| trusted("tool inventory"))?
+        .clone();
     let index = usize::from(inventory.selected.get());
-    Ok((inventory, index, inventory.slots[index]))
+    let stack = inventory.slots[index].clone();
+    Ok((inventory, index, stack))
 }
 
 fn prepare_tool(
@@ -130,6 +133,10 @@ fn prepare_tool(
     let result = (|| {
         let (dimension, hit) = cast_ray(&view, actor, look, fluid_mode)?;
         let (inventory, index, stack) = selected(&view, actor)?;
+        if crate::rules::cooldowns::is_storage_stack_on_cooldown(&view, actor, &stack) {
+            return Err(ToolFailure::Refused(RejectReason::InvalidInput));
+        }
+        let used_stack = stack.clone();
         let invalid = || ToolFailure::Refused(RejectReason::InvalidBlock);
         let (writes, next_stack, bucket, till) = match command {
             Command::TillSoil(_) => {
@@ -160,16 +167,11 @@ fn prepare_tool(
                     _ => return Err(invalid()),
                 };
                 let next = if stack.durability == 1 {
-                    ItemStack {
-                        item: broken,
-                        count: 1,
-                        durability: 0,
-                    }
+                    ItemStack::plain(broken, 1, 0)
                 } else {
                     ItemStack {
-                        item: stack.item,
-                        count: 1,
                         durability: stack.durability - 1,
+                        ..stack
                     }
                 };
                 let write = BlockWrite::try_new(hit.observed, FARMLAND_DRY)
@@ -234,12 +236,12 @@ fn prepare_tool(
                     return Err(invalid());
                 };
                 let next = if stack.count == 1 {
-                    ItemStack::default()
+                    ItemStack::EMPTY
                 } else {
                     ItemStack {
-                        item: stack.item,
                         count: stack.count - 1,
                         durability: 0,
+                        ..stack
                     }
                 };
                 (writes, next, false, false)
@@ -254,7 +256,7 @@ fn prepare_tool(
             }
             _ => unreachable!("tool family checked before lookup"),
         };
-        let mut after = inventory;
+        let mut after = inventory.clone();
         after.slots[index] = next_stack;
         let patch = InventoryPatch::try_new(actor, inventory, after)
             .map_err(|_| trusted("tool preparation"))?;
@@ -272,6 +274,7 @@ fn prepare_tool(
                 drops: None,
                 mining: None,
             },
+            used_stack,
             till,
             bucket,
         })
@@ -303,6 +306,8 @@ fn settle_checked(
     ctx.transaction()
         .try_place(ResolvedPlacement::new(prepared.txn))
         .map_err(|_| trusted("tool staging"))?;
+    crate::rules::cooldowns::start_storage_stack_cooldown(ctx, session, &prepared.used_stack)
+        .map_err(ToolFailure::Trusted)?;
     if prepared.till {
         ctx.note_charge(actor, ActionKind::Till)
             .map_err(ToolFailure::Trusted)?;

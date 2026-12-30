@@ -107,18 +107,19 @@ pub(super) fn bow_draw(
     if suspended {
         return clear_bow(ctx, runtime, old);
     }
-    let Some(inventory) = view.inventory(actor).copied() else {
+    let Some(inventory) = view.inventory(actor).cloned() else {
         return clear_bow(ctx, runtime, old);
     };
     let Some(player) = view.actor(actor).cloned() else {
         return clear_bow(ctx, runtime, old);
     };
     let slot = inventory.selected;
-    let selected = inventory.slots[usize::from(slot.get())];
+    let selected = inventory.slots[usize::from(slot.get())].clone();
     if held {
         if selected.item != ITEM_BOW
             || player.lifecycle != ActorLifecycle::Active
             || player.survival.health() == 0
+            || crate::rules::cooldowns::is_storage_stack_on_cooldown(&view, actor, &selected)
         {
             return clear_bow(ctx, runtime, old);
         }
@@ -170,22 +171,25 @@ pub(super) fn bow_draw(
             })?;
         return Ok(report(1, 1));
     };
-    let mut after = inventory;
-    let mut arrow = after.slots[ammo];
+    let mut after = inventory.clone();
+    let mut arrow = after.slots[ammo].clone();
     arrow.count -= 1;
     after.slots[ammo] = if arrow.count == 0 {
-        ItemStack::default()
+        ItemStack::EMPTY
     } else {
         arrow
     };
-    let mut bow = selected;
+    let mut bow = selected.clone();
     if bow.durability > 1 {
         bow.durability -= 1;
     } else {
         bow.item = ITEM_BROKEN_BOW;
         bow.durability = 0;
+        bow.components = None;
     }
     after.slots[usize::from(slot.get())] = bow;
+    let started =
+        crate::rules::cooldowns::apply_stack_cooldown_to_runtime(&mut runtime, &selected)?;
     ctx.stage(RuleEffect::Compound(vec![
         RuleEffect::Inventory(InventoryPatch {
             actor,
@@ -197,6 +201,9 @@ pub(super) fn bow_draw(
     .map_err(|_| ServerError::Internal {
         invariant: "bow debit",
     })?;
+    if let Some((group, duration_ticks)) = started {
+        crate::rules::cooldowns::emit_cooldown(ctx, session, group, duration_ticks)?;
+    }
 
     let view = ctx.read();
     let Some(environment) = view.environment() else {

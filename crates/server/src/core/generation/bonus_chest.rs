@@ -148,11 +148,7 @@ fn is_log_or_leaves(block: u16) -> bool {
 }
 
 fn fresh_stack(item: u16, count: u8) -> ItemStack {
-    ItemStack {
-        item,
-        count,
-        durability: durability_max(item).unwrap_or(0),
-    }
+    ItemStack::plain(item, count, durability_max(item).unwrap_or(0))
 }
 
 fn roll_entry(rng: &mut SplitMix64, pool: &[LootEntry]) -> ItemStack {
@@ -183,7 +179,7 @@ fn roll_bonus_loot(rng: &mut SplitMix64) -> [ItemStack; CHEST_SLOTS] {
         let j = rng.next_usize(i + 1);
         slot_order.swap(i, j);
     }
-    let mut items = [ItemStack::default(); CHEST_SLOTS];
+    let mut items = [ItemStack::EMPTY; CHEST_SLOTS];
     for (stack, slot) in stacks.into_iter().zip(slot_order) {
         items[slot] = stack;
     }

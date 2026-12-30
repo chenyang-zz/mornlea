@@ -58,10 +58,10 @@ impl AuthorityState {
             Ok(command) => command,
             Err(message) => return SlashOutcome::reply(message),
         };
-        if command.requires_operator() && !self.is_operator(player_id) {
+        if command.clone().requires_operator() && !self.is_operator(player_id) {
             return SlashOutcome::reply("Permission denied: operator privileges required.");
         }
-        if command.requires_alive_actor()
+        if command.clone().requires_alive_actor()
             && self
                 .residents
                 .actors
@@ -142,14 +142,16 @@ impl AuthorityState {
                 let Some(inv) = self.residents.inventories.get_mut(&actor) else {
                     return SlashOutcome::reply("Player inventory unavailable.");
                 };
+                let count = stack.count;
+                let item = stack.item;
                 let (slots, leftover) =
-                    crate::rules::menu::transfer::insert_into_inventory(inv.slots, stack);
-                let granted = stack.count.saturating_sub(leftover.count);
+                    crate::rules::menu::transfer::insert_into_inventory(inv.slots.clone(), stack);
+                let granted = count.saturating_sub(leftover.count);
                 if granted == 0 {
                     return SlashOutcome::reply("Inventory full.");
                 }
                 inv.slots = slots;
-                SlashOutcome::reply(format!("Gave {granted}x {}.", item_label(stack.item)))
+                SlashOutcome::reply(format!("Gave {granted}x {}.", item_label(item)))
             }
             SlashCommand::Teleport {
                 dimension,
@@ -299,11 +301,12 @@ impl AuthorityState {
             .residents
             .inventories
             .get(&ActorKey::Player(session))
-            .copied()
+            .cloned()
         else {
             return Ok(None);
         };
-        let (repacked, overflow) = crate::rules::menu::clear_inventory_with_crafting(inventory);
+        let (repacked, overflow) =
+            crate::rules::menu::clear_inventory_with_crafting(inventory.clone());
         let overflow_drops = if overflow.is_empty() {
             None
         } else {

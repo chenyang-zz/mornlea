@@ -74,7 +74,7 @@ fn records(events: &[RoutedEvent], session: SessionKey) -> (InventoryState, Craf
     else {
         panic!("record order")
     };
-    (*inventory, *crafting)
+    (inventory.clone(), crafting.clone())
 }
 
 fn mirrors_empty(state: &AuthorityState, session: SessionKey) {
@@ -92,12 +92,8 @@ fn mirrors_match(
     let view = &state.session_views[&session];
     assert_eq!(view.last_inventory, Some(inventory));
     let slots: [storage::ItemStack; 9] = std::array::from_fn(|i| {
-        let stack = crafting.slots()[i];
-        storage::ItemStack {
-            item: stack.item(),
-            count: stack.count(),
-            durability: stack.durability(),
-        }
+        let stack = &crafting.slots()[i];
+        storage::ItemStack::from_domain(stack)
     });
     assert_eq!(view.last_crafting, Some((slots, crafting.size())));
 }
@@ -123,13 +119,16 @@ fn owner_record_admission_projection_then_queued() {
     let frames: Vec<_> = events.iter().map(|e| frame(e.event())).collect();
     state.publish(publication(events)).unwrap();
     assert_eq!(state.take_outbox(owner, 8, 4096).unwrap(), frames);
-    mirrors_match(&state, owner, inventory, crafting);
+    mirrors_match(&state, owner, inventory.clone(), crafting.clone());
     assert!(project(&mut state, &[]).is_empty());
     let equal = project(&mut state, &[owner]);
-    assert_eq!(records(&equal, owner), (inventory, crafting));
+    assert_eq!(
+        records(&equal, owner),
+        (inventory.clone(), crafting.clone())
+    );
     state.publish(publication(equal)).unwrap();
     assert_eq!(state.take_outbox(owner, 8, 4096).unwrap(), frames);
-    mirrors_match(&state, owner, inventory, crafting);
+    mirrors_match(&state, owner, inventory.clone(), crafting.clone());
 }
 
 #[test]
@@ -260,9 +259,9 @@ fn snapshot_fixture(outbox: usize, players: u8) -> (AuthorityState, Vec<SessionK
             24
         ],
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(Default::default).take(32).collect(),
+        furnaces: std::iter::repeat_with(Default::default).take(32).collect(),
+        chests: std::iter::repeat_with(Default::default).take(16).collect(),
     };
     let mut context = TickContext::for_tick(&mut state, TickBudget::full());
     context.preload_ready_chunk(ReadyChunk::try_new(snapshot_key(), 1, 9, chunk).unwrap());
@@ -3548,6 +3547,7 @@ fn drop_seed(state: &mut AuthorityState, id: domain::DropId) {
         id,
         position: FiniteVec3::try_new([id.chunk().x() as f32 * 16.0 + 7.5, 64.5, 0.5]).unwrap(),
         stack: storage::ItemStack {
+            components: None,
             item: protocol::ITEM_STONE_PICKAXE,
             count: 1,
             durability: 73,
@@ -3592,7 +3592,7 @@ fn drop_edit(
 ) {
     let key = drop_key(id);
     let previous = &state.residents.drops[&key];
-    let mut slots = previous.slots;
+    let mut slots = previous.slots.clone();
     let dirty = previous.dirty;
     edit(&mut slots[usize::from(id.slot())]);
     let mut replacement = DropState::new(key, slots);
@@ -3633,7 +3633,7 @@ fn drop_book(state: &AuthorityState, session: SessionKey, values: &[domain::Item
         state.session_views[&session].visible_drops,
         values
             .iter()
-            .map(|value| (value.id(), *value))
+            .map(|value| (value.id(), value.clone()))
             .collect::<BTreeMap<_, _>>(),
         "complete drop values must reflect actual FIFO admission"
     );
@@ -3836,7 +3836,7 @@ fn drop_replacement(state: &mut AuthorityState, old: domain::ItemDrop) -> domain
 fn drop_admission_removes_before_new_upserts() {
     let (mut state, sessions, values) = drop_fixture(512, 1);
     drop_initial(&mut state, &sessions, &values);
-    let next = drop_replacement(&mut state, values[0]);
+    let next = drop_replacement(&mut state, values[0].clone());
     let events = drop_project(&mut state);
     assert_eq!(events.len(), 4);
     for session in &sessions {
@@ -3845,7 +3845,10 @@ fn drop_admission_removes_before_new_upserts() {
             .filter(|event| event.recipient() == EventRecipient::Session(session.get()))
             .map(|event| event.event())
             .collect();
-        assert_eq!(owned, vec![&drop_removes(&values), &drop_upserts(&[next])]);
+        assert_eq!(
+            owned,
+            vec![&drop_removes(&values), &drop_upserts(&[next.clone()])]
+        );
         drop_book(&state, *session, &values);
     }
     drop_queue(&mut state, &sessions, events, &[next]);
@@ -3880,7 +3883,7 @@ fn drop_admission_saturated_removal_prefix_peer() {
     let (mut state, sessions, values) = drop_fixture(2, 1);
     let (owner, peer) = (sessions[0], sessions[1]);
     drop_initial(&mut state, &sessions, &values);
-    let next = drop_replacement(&mut state, values[0]);
+    let next = drop_replacement(&mut state, values[0].clone());
     let prefix = marker_rejection(owner, 1);
     state.publish(publication(vec![prefix.clone()])).unwrap();
     let events = drop_project(&mut state);
@@ -4057,6 +4060,7 @@ fn far_drop_projection(chunk: ChunkPos, block_index: u32) {
         generation: 1,
         active: true,
         stack: storage::ItemStack {
+            components: None,
             item: protocol::ITEM_STONE_PICKAXE,
             count: 1,
             durability: 73,
@@ -4126,7 +4130,7 @@ fn far_drop_projection(chunk: ChunkPos, block_index: u32) {
     for event in &events {
         assert_eq!(
             event.event(),
-            &drop_upserts(&[expected]),
+            &drop_upserts(&[expected.clone()]),
             "publication must copy the authoritative integer cell"
         );
     }
@@ -4858,7 +4862,7 @@ fn actor_foot_drops_keep_physical_policy() {
                 }
             })
             .flatten()
-            .copied()
+            .cloned()
             .collect();
         assert_eq!(drops, values);
     }

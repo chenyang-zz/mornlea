@@ -35,14 +35,14 @@ pub(crate) fn drop_player_stack(request: DeathDrop<'_, '_>) {
         DropSource::Death { actor, tick },
         dimension,
         origin,
-        vec![*stack],
+        vec![stack.clone()],
         pickup_delay,
     ) else {
         return;
     };
     if rehearsal.try_insert(&batch).is_ok() {
         drops.push(RuleEffect::Drops(batch));
-        *stack = ItemStack::default();
+        *stack = ItemStack::EMPTY;
     }
 }
 
@@ -106,11 +106,11 @@ pub(super) fn hostile_loot_batch(
     if HostileKind::from_wire(kind) == Some(HostileKind::Creeper) {
         let gunpowder = creeper_gunpowder_count(seed, world_time, id);
         return if gunpowder > 0 {
-            vec![ItemStack {
-                item: domain::items::ITEM_GUNPOWDER,
-                count: gunpowder,
-                durability: 0,
-            }]
+            vec![ItemStack::plain(
+                domain::items::ITEM_GUNPOWDER,
+                gunpowder,
+                0,
+            )]
         } else {
             Vec::new()
         };
@@ -119,25 +119,17 @@ pub(super) fn hostile_loot_batch(
         let (bones, arrows, bow) = bone_thrower_rolls(seed, world_time, id);
         let mut batch = Vec::with_capacity(3);
         if bones > 0 {
-            batch.push(ItemStack {
-                item: ITEM_BONE,
-                count: bones,
-                durability: 0,
-            });
+            batch.push(ItemStack::plain(ITEM_BONE, bones, 0));
         }
         if arrows > 0 {
-            batch.push(ItemStack {
-                item: ITEM_ARROW,
-                count: arrows,
-                durability: 0,
-            });
+            batch.push(ItemStack::plain(ITEM_ARROW, arrows, 0));
         }
         if bow {
-            batch.push(ItemStack {
-                item: ITEM_BOW,
-                count: 1,
-                durability: domain::durability_max(ITEM_BOW).expect("bow durability"),
-            });
+            batch.push(ItemStack::plain(
+                ITEM_BOW,
+                1,
+                domain::durability_max(ITEM_BOW).expect("bow durability"),
+            ));
         }
         return batch;
     }
@@ -149,18 +141,10 @@ pub(super) fn hostile_loot_batch(
     };
     let mut batch = Vec::with_capacity(2);
     if flesh > 0 {
-        batch.push(ItemStack {
-            item: ITEM_ROTTEN_FLESH,
-            count: flesh,
-            durability: 0,
-        });
+        batch.push(ItemStack::plain(ITEM_ROTTEN_FLESH, flesh, 0));
     }
     if let Some(item) = rare_crop {
-        batch.push(ItemStack {
-            item,
-            count: 1,
-            durability: 0,
-        });
+        batch.push(ItemStack::plain(item, 1, 0));
     }
     batch
 }

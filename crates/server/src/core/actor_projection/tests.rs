@@ -39,7 +39,7 @@ fn player_body() -> PlayerSave {
         respawn_present: true,
         respawn_dimension: 0,
         respawn_position: [2.0, 64.0, 3.0],
-        armor: [ItemStack::default(); 4],
+        armor: [ItemStack::EMPTY; 4],
     }
 }
 fn actor(key: ActorKey, body: ActorBody) -> ActorRecord {
@@ -75,6 +75,7 @@ fn player() -> ActorRecord {
 }
 fn coal(count: u8) -> ItemStack {
     ItemStack {
+        components: None,
         item: 5,
         count,
         durability: 0,
@@ -87,6 +88,7 @@ fn inventory() -> InventoryRecord {
     v.slots[35] = coal(1);
     v.selected = HotbarSlot::new(5).unwrap();
     v.armor[1] = ItemStack {
+        components: None,
         item: 59,
         count: 1,
         durability: 200,
@@ -96,6 +98,7 @@ fn inventory() -> InventoryRecord {
 }
 fn runtime(key: ActorKey, aux: ActorAux) -> ActorRuntime {
     ActorRuntime {
+        item_cooldowns: domain::ItemCooldowns::default(),
         drag: None,
         key,
         controls: None,
@@ -210,7 +213,7 @@ fn player_projects_every_current_field_and_retains_immutable_body_facts() {
     let a = player();
     let i = inventory();
     let r = player_runtime(a.key);
-    let before = (a.clone(), i, r.clone());
+    let before = (a.clone(), i.clone(), r.clone());
     let out = project_player(&a, Some(&i), Some(&r), 17).unwrap();
     let mut expected = player_body();
     expected.revision = 17;
@@ -226,10 +229,10 @@ fn player_projects_every_current_field_and_retains_immutable_body_facts() {
         .inventory
         .hotbar
         .slots
-        .copy_from_slice(&i.slots[..9]);
-    expected.inventory.backpack.copy_from_slice(&i.slots[9..]);
+        .clone_from_slice(&i.slots[..9]);
+    expected.inventory.backpack.clone_from_slice(&i.slots[9..]);
     expected.inventory.hotbar.selected = 5;
-    expected.armor = i.armor;
+    expected.armor = i.armor.clone();
     expected.saturation = 1.234;
     expected.exhaustion = 4.321;
     expected.respawn_present = true;
@@ -282,7 +285,7 @@ fn player_optional_fallbacks_and_respawn_clear_are_exact() {
 fn companion_projects_pose_and_fixed_inventory_with_exact_fallback() {
     let a = companion();
     let i = inventory();
-    let before = (a.clone(), i);
+    let before = (a.clone(), i.clone());
     let mut expected = match &a.body {
         ActorBody::Companion(b) => b.clone(),
         _ => unreachable!(),
@@ -296,8 +299,8 @@ fn companion_projects_pose_and_fixed_inventory_with_exact_fallback() {
         .inventory
         .hotbar
         .slots
-        .copy_from_slice(&i.slots[..9]);
-    expected.inventory.backpack.copy_from_slice(&i.slots[9..]);
+        .clone_from_slice(&i.slots[..9]);
+    expected.inventory.backpack.clone_from_slice(&i.slots[9..]);
     expected.inventory.hotbar.selected = 5;
     assert_eq!(project_companion(&a, Some(&i)).unwrap(), expected);
     assert_eq!((a, i), before);
@@ -425,6 +428,7 @@ fn codec_limits_refuse_actual_invalid_final_shapes() {
     invalid(project_player(&p, None, Some(&r), 17));
     let mut i = inventory();
     i.slots[0] = ItemStack {
+        components: None,
         item: u16::MAX,
         count: 1,
         durability: 0,

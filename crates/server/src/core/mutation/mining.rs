@@ -110,10 +110,11 @@ fn resolve_mine_inner(
         return Ok(None);
     };
     let observed = resolve_punch_fire_target(view, basis.dimension, hit.observed, hit.face);
-    let inventory = *view
+    let inventory = view
         .inventory(actor)
-        .ok_or(MiningResolveFailure::Trusted(RuleReject::StaleObservation))?;
-    let held = inventory.slots[usize::from(inventory.selected.get())];
+        .ok_or(MiningResolveFailure::Trusted(RuleReject::StaleObservation))?
+        .clone();
+    let held = &inventory.slots[usize::from(inventory.selected.get())];
     let spec = block_mining_spec(observed.block);
     if spec.hardness < 0.0 {
         return Err(MiningResolveFailure::Refused(RejectReason::ProtectedBlock));

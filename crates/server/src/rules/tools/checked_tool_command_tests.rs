@@ -58,7 +58,7 @@ fn owned_actor(session: SessionKey) -> ActorRecord {
             respawn_present: false,
             respawn_position: [0.0; 3],
             respawn_dimension: 0,
-            armor: [ItemStack::default(); 4],
+            armor: [ItemStack::EMPTY; 4],
         }),
     )
     .unwrap()
@@ -229,6 +229,7 @@ fn place_water_inside_outline_refuses_occupied_while_collect_water_allows_inside
         let mut actor_record = owned_actor(session);
         let mut inv = InventoryRecord::empty();
         inv.slots[0] = ItemStack {
+            components: None,
             item: held_item,
             count: 1,
             durability: 0,

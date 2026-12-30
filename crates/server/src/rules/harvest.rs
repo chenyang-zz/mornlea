@@ -117,26 +117,14 @@ pub fn leaf_drops(
 ) -> Vec<ItemStack> {
     let mut stacks = Vec::new();
     if leaf_sapling(species, seed, dimension, pos) {
-        stacks.push(ItemStack {
-            item: species.sapling_item(),
-            count: 1,
-            durability: 0,
-        });
+        stacks.push(ItemStack::plain(species.sapling_item(), 1, 0));
     }
     let sticks = leaf_sticks(seed, dimension, pos);
     if sticks > 0 {
-        stacks.push(ItemStack {
-            item: ITEM_STICK,
-            count: sticks,
-            durability: 0,
-        });
+        stacks.push(ItemStack::plain(ITEM_STICK, sticks, 0));
     }
     if leaf_apple(species, seed, dimension, pos) {
-        stacks.push(ItemStack {
-            item: ITEM_APPLE,
-            count: 1,
-            durability: 0,
-        });
+        stacks.push(ItemStack::plain(ITEM_APPLE, 1, 0));
     }
     stacks
 }

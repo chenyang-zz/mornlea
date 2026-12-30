@@ -14,11 +14,7 @@ pub(crate) fn environment_plant_outputs(
     pos: BlockPos,
     block: u16,
 ) -> Option<Vec<ItemStack>> {
-    let stack = |item, count| ItemStack {
-        item,
-        count,
-        durability: 0,
-    };
+    let stack = |item, count| ItemStack::plain(item, count, 0);
     let state = state_of(block)?;
     let id = state.block();
     if id.is_sapling() {

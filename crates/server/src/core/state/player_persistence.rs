@@ -366,7 +366,7 @@ impl AuthorityState {
                 .residents
                 .inventories
                 .get(&key)
-                .copied()
+                .cloned()
                 .ok_or(CACHE_IDENTITY)?;
             let (repacked, overflow) = crate::rules::menu::clear_inventory_with_crafting(inventory);
             let overflow_drops = if overflow.is_empty() {

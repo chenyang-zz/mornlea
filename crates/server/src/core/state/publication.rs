@@ -38,9 +38,9 @@ impl<T: Copy, const N: usize> CheckedPrefix<T, N> {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) enum QueuedPublicationMirror {
-    ItemDropUpserts(CheckedPrefix<domain::ItemDrop, { protocol::MAX_ITEM_DROP_BATCH as usize }>),
+    ItemDropUpserts(Box<[domain::ItemDrop]>),
     ItemDropRemoves(CheckedPrefix<domain::DropId, { protocol::MAX_ITEM_DROP_BATCH as usize }>),
     ProjectileSpawn(
         CheckedPrefix<domain::ProjectileId, { protocol::MAX_PROJECTILE_RECORDS as usize }>,
@@ -87,9 +87,13 @@ pub(super) enum QueuedPublicationMirror {
 impl QueuedPublicationMirror {
     pub(super) fn from_event(event: &domain::Event, state: &AuthorityState) -> Option<Self> {
         match event {
-            domain::Event::ItemDropUpserts(value) => Some(Self::ItemDropUpserts(
-                CheckedPrefix::from_iter(value.drops().iter().copied())?,
-            )),
+            domain::Event::ItemDropUpserts(value) => {
+                let drops = value.drops();
+                if drops.is_empty() || drops.len() > protocol::MAX_ITEM_DROP_BATCH as usize {
+                    return None;
+                }
+                Some(Self::ItemDropUpserts(drops.to_vec().into_boxed_slice()))
+            }
             domain::Event::ItemDropRemoves(value) => Some(Self::ItemDropRemoves(
                 CheckedPrefix::from_iter(value.ids().iter().copied())?,
             )),
@@ -155,8 +159,8 @@ impl QueuedPublicationMirror {
                 base_revision: value.base_revision(),
                 new_revision: value.new_revision(),
             }),
-            domain::Event::InventoryState(value) => Some(Self::Inventory(*value)),
-            domain::Event::CraftingState(value) => Some(Self::Crafting(*value)),
+            domain::Event::InventoryState(value) => Some(Self::Inventory(value.clone())),
+            domain::Event::CraftingState(value) => Some(Self::Crafting(value.clone())),
             _ => None,
         }
     }
@@ -370,7 +374,7 @@ impl AuthorityState {
         };
         match mirror {
             QueuedPublicationMirror::ItemDropUpserts(batch) => {
-                for value in batch.into_prefix() {
+                for value in batch.into_vec() {
                     view.visible_drops.insert(value.id(), value);
                 }
             }
@@ -465,12 +469,7 @@ impl AuthorityState {
             QueuedPublicationMirror::Inventory(inventory) => view.last_inventory = Some(inventory),
             QueuedPublicationMirror::Crafting(crafting) => {
                 let slots = std::array::from_fn(|index| {
-                    let stack = crafting.slots()[index];
-                    storage::ItemStack {
-                        item: stack.item(),
-                        count: stack.count(),
-                        durability: stack.durability(),
-                    }
+                    storage::ItemStack::from_domain(&crafting.slots()[index])
                 });
                 view.last_crafting = Some((slots, crafting.size()));
             }

@@ -32,12 +32,12 @@ fn owner(x: i32) -> (RetiredChunk, Addresses) {
             24
         ],
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(Default::default).take(32).collect(),
+        furnaces: std::iter::repeat_with(Default::default).take(32).collect(),
+        chests: std::iter::repeat_with(Default::default).take(16).collect(),
     };
     let containers = ContainerState::new(&chunk, 9);
-    let drops = DropState::new(key, chunk.drops.as_slice().try_into().unwrap());
+    let drops = DropState::new(key, std::array::from_fn(|i| chunk.drops[i].clone()));
     let ready = ReadyChunk::try_new(key, 7, 9, chunk).unwrap();
     let mut observations = ChunkBlockObservations::new();
     for index in 0..4096 {
@@ -74,11 +74,17 @@ fn preserved(owner: RetiredChunk, x: i32, addresses: &Addresses) {
         (ready.key, ready.generation, ready.revision),
         (key(x), 7, 9)
     );
-    assert_eq!(drops.slots, [Default::default(); 32]);
+    assert_eq!(drops.slots, std::array::from_fn(|_| Default::default()));
     assert!(drops.records().is_empty());
     assert!(!drops.dirty);
-    assert_eq!(containers.furnaces, [Default::default(); 32]);
-    assert_eq!(containers.chests, [Default::default(); 16]);
+    assert_eq!(
+        containers.furnaces,
+        std::array::from_fn(|_| Default::default())
+    );
+    assert_eq!(
+        containers.chests,
+        std::array::from_fn(|_| Default::default())
+    );
     assert!(!containers.dirty);
     let observations = observations.unwrap();
     assert_eq!(observations.len(), 4096);
