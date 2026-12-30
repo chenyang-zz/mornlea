@@ -1,5 +1,4 @@
 use crate::blocks::DyeColor;
-use crate::identity::DomainError;
 
 pub const HOTBAR_SLOTS: usize = crate::HotbarSlot::COUNT as usize;
 pub const BACKPACK_SLOTS: usize = 27;
@@ -418,63 +417,4 @@ pub fn smelting_output(item: u16) -> Option<u16> {
 
 pub fn is_smelting_product(item: u16) -> bool {
     SMELTING_INPUTS.iter().any(|(_, output)| *output == item)
-}
-
-/// Ordinary inventory, crafting, container, or drop slot stack; all-zero is empty.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ItemStack {
-    item: u16,
-    count: u8,
-    durability: u16,
-}
-
-impl ItemStack {
-    pub const EMPTY: Self = Self {
-        item: ITEM_NONE,
-        count: 0,
-        durability: 0,
-    };
-
-    /// Rejects unregistered items, out-of-range counts, and invalid durability for durable or nondurable items.
-    pub fn try_new(item: u16, count: u8, durability: u16) -> Result<Self, DomainError> {
-        if item == ITEM_NONE {
-            if count == 0 && durability == 0 {
-                return Ok(Self::EMPTY);
-            }
-            if count != 0 {
-                return Err(DomainError::InvalidCount);
-            }
-            return Err(DomainError::InvalidDurability);
-        }
-        let limit = item_stack_limit(item).ok_or(DomainError::InvalidItem)?;
-        if count == 0 || count > limit {
-            return Err(DomainError::InvalidCount);
-        }
-        match durability_max(item) {
-            Some(max) if (1..=max).contains(&durability) => Ok(Self {
-                item,
-                count,
-                durability,
-            }),
-            Some(_) => Err(DomainError::InvalidDurability),
-            None if durability == 0 => Ok(Self {
-                item,
-                count,
-                durability,
-            }),
-            None => Err(DomainError::InvalidDurability),
-        }
-    }
-
-    pub fn item(self) -> u16 {
-        self.item
-    }
-
-    pub fn count(self) -> u8 {
-        self.count
-    }
-
-    pub fn durability(self) -> u16 {
-        self.durability
-    }
 }

@@ -1,7 +1,8 @@
 use crate::identity::DomainError;
 use crate::items::{
-    ARMOR_SLOTS, BACKPACK_SLOTS, FURNACE_SMELT_TICKS, HOTBAR_SLOTS, ItemStack,
-    MAX_FURNACE_BURN_TICKS, armor_slot_for_item, is_furnace_fuel, is_smelting_product,
+    ARMOR_SLOTS, BACKPACK_SLOTS, CooldownGroup, FURNACE_SMELT_TICKS, HOTBAR_SLOTS, ItemStack,
+    MAX_COOLDOWN_TICKS, MAX_FURNACE_BURN_TICKS, armor_slot_for_item, is_furnace_fuel,
+    is_smelting_product,
 };
 use crate::locations::{ContainerKind, ContainerRef};
 use crate::values::HotbarSlot;
@@ -10,7 +11,7 @@ const CRAFTING_GRID_SLOTS: usize = 9;
 const CHEST_SLOTS: usize = 27;
 const PERSONAL_GRID_SIDE: usize = 2;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct InventoryStateParts {
     pub selected: HotbarSlot,
     pub hotbar: [ItemStack; HOTBAR_SLOTS],
@@ -19,7 +20,7 @@ pub struct InventoryStateParts {
     pub carried: ItemStack,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct InventoryState {
     selected: HotbarSlot,
     hotbar: [ItemStack; HOTBAR_SLOTS],
@@ -46,7 +47,7 @@ impl InventoryState {
         })
     }
 
-    pub fn selected(self) -> HotbarSlot {
+    pub fn selected(&self) -> HotbarSlot {
         self.selected
     }
 
@@ -62,8 +63,8 @@ impl InventoryState {
         &self.armor[..]
     }
 
-    pub fn carried(self) -> ItemStack {
-        self.carried
+    pub fn carried(&self) -> ItemStack {
+        self.carried.clone()
     }
 }
 
@@ -73,14 +74,14 @@ pub enum CraftingSize {
     Workbench,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CraftingStateParts {
     pub size: CraftingSize,
     pub slots: [ItemStack; CRAFTING_GRID_SLOTS],
     pub output: ItemStack,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CraftingState {
     size: CraftingSize,
     slots: [ItemStack; CRAFTING_GRID_SLOTS],
@@ -105,7 +106,7 @@ impl CraftingState {
         })
     }
 
-    pub fn size(self) -> CraftingSize {
+    pub fn size(&self) -> CraftingSize {
         self.size
     }
 
@@ -113,12 +114,12 @@ impl CraftingState {
         &self.slots[..]
     }
 
-    pub fn output(self) -> ItemStack {
-        self.output
+    pub fn output(&self) -> ItemStack {
+        self.output.clone()
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FurnaceStateParts {
     pub container: ContainerRef,
     pub input: ItemStack,
@@ -129,7 +130,7 @@ pub struct FurnaceStateParts {
     pub burn_total: u16,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FurnaceState {
     container: ContainerRef,
     input: ItemStack,
@@ -152,7 +153,7 @@ impl FurnaceState {
         if parts.progress_ticks >= FURNACE_SMELT_TICKS || !valid_burn {
             return Err(DomainError::InvalidFurnaceTimers);
         }
-        if !furnace_fuel_admits(parts.fuel) || !furnace_output_admits(parts.output) {
+        if !furnace_fuel_admits(&parts.fuel) || !furnace_output_admits(&parts.output) {
             return Err(DomainError::InvalidFurnaceSlot);
         }
         Ok(Self {
@@ -166,50 +167,50 @@ impl FurnaceState {
         })
     }
 
-    pub fn container(self) -> ContainerRef {
+    pub fn container(&self) -> ContainerRef {
         self.container
     }
 
-    pub fn input(self) -> ItemStack {
-        self.input
+    pub fn input(&self) -> ItemStack {
+        self.input.clone()
     }
 
-    pub fn fuel(self) -> ItemStack {
-        self.fuel
+    pub fn fuel(&self) -> ItemStack {
+        self.fuel.clone()
     }
 
-    pub fn output(self) -> ItemStack {
-        self.output
+    pub fn output(&self) -> ItemStack {
+        self.output.clone()
     }
 
-    pub fn progress_ticks(self) -> u8 {
+    pub fn progress_ticks(&self) -> u8 {
         self.progress_ticks
     }
 
-    pub fn burn_ticks(self) -> u16 {
+    pub fn burn_ticks(&self) -> u16 {
         self.burn_ticks
     }
 
-    pub fn burn_total(self) -> u16 {
+    pub fn burn_total(&self) -> u16 {
         self.burn_total
     }
 }
 
-fn furnace_fuel_admits(stack: ItemStack) -> bool {
-    stack == ItemStack::EMPTY || is_furnace_fuel(stack.item())
+fn furnace_fuel_admits(stack: &ItemStack) -> bool {
+    *stack == ItemStack::EMPTY || is_furnace_fuel(stack.item())
 }
 
-fn furnace_output_admits(stack: ItemStack) -> bool {
-    stack == ItemStack::EMPTY || is_smelting_product(stack.item())
+fn furnace_output_admits(stack: &ItemStack) -> bool {
+    *stack == ItemStack::EMPTY || is_smelting_product(stack.item())
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ChestStateParts {
     pub container: ContainerRef,
     pub items: [ItemStack; CHEST_SLOTS],
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ChestState {
     container: ContainerRef,
     items: [ItemStack; CHEST_SLOTS],
@@ -226,7 +227,7 @@ impl ChestState {
         })
     }
 
-    pub fn container(self) -> ContainerRef {
+    pub fn container(&self) -> ContainerRef {
         self.container
     }
 
@@ -247,5 +248,39 @@ impl ContainerClosed {
 
     pub fn container(self) -> ContainerRef {
         self.container
+    }
+}
+
+/// Authoritative per-group item cooldown update; `duration_ticks == 0` clears the group.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ItemCooldown {
+    group: CooldownGroup,
+    duration_ticks: u32,
+}
+
+impl ItemCooldown {
+    pub fn try_new(group: CooldownGroup, duration_ticks: u32) -> Result<Self, DomainError> {
+        if duration_ticks > MAX_COOLDOWN_TICKS {
+            return Err(DomainError::InvalidCooldown);
+        }
+        Ok(Self {
+            group,
+            duration_ticks,
+        })
+    }
+
+    pub fn clear(group: CooldownGroup) -> Self {
+        Self {
+            group,
+            duration_ticks: 0,
+        }
+    }
+
+    pub fn group(&self) -> &CooldownGroup {
+        &self.group
+    }
+
+    pub fn duration_ticks(&self) -> u32 {
+        self.duration_ticks
     }
 }

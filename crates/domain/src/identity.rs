@@ -11,6 +11,8 @@ pub enum DomainError {
     InvalidItem,
     InvalidCount,
     InvalidDurability,
+    InvalidComponents,
+    InvalidCooldown,
     InvalidDropSlot,
     InvalidDropGeneration,
     InvalidContainerSlot,

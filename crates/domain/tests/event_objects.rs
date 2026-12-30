@@ -302,7 +302,7 @@ fn item_drop_uses_existing_stack_registration_count_and_durability_rules() {
     let drop = ItemDrop::try_new(ItemDropParts {
         id: drop_id_at(0),
         block_index: 0,
-        stack: intact,
+        stack: intact.clone(),
     })
     .expect("a valid durable stack is admitted");
 
