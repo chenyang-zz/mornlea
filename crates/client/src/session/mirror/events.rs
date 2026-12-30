@@ -391,6 +391,11 @@ pub(super) fn stage_inventory_event(
         Event::CraftingState(state) => Ok(Some(
             inventory.clone().with_crafting_view(state.size(), revision),
         )),
+        Event::ItemCooldown(cooldown) => {
+            let mut staged = inventory.clone();
+            staged.apply_cooldown(cooldown)?;
+            Ok(Some(staged))
+        }
         _ => Ok(None),
     }
 }

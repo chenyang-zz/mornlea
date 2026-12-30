@@ -67,6 +67,17 @@ pub fn assemble_inventory_ui(
                     reason: rejection.reason(),
                 }),
             ),
+            InventoryUiView::Cooldown(cooldown) => (
+                InventoryTopic::Cooldown,
+                None,
+                if cooldown.duration_ticks() > 0 {
+                    FamilyOperation::Upsert
+                } else {
+                    FamilyOperation::Remove
+                },
+                None,
+                None,
+            ),
         };
         let derived = StableRecordKey::Inventory { topic, identity };
         if *entry.stable_key() != derived {

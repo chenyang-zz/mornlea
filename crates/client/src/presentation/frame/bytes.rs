@@ -91,7 +91,9 @@ pub(super) fn actor_record_bytes(record: &ActorRecord) -> usize {
                             .map_or(0, |text| 1 + text.as_str().len())
                             + reset.map_or(0, |_| 1)
                     }
-                    ActorDetail::Drop { .. } => 4 + 1 + 2 + 1 + 2,
+                    ActorDetail::Drop { stack, .. } => {
+                        4 + 1 + 2 + 1 + 2 + stack.heap_bytes_estimate()
+                    }
                     ActorDetail::Hostile { .. } => 2,
                     ActorDetail::Passive { .. } => 4,
                     ActorDetail::Projectile { .. } => 1,
@@ -133,8 +135,12 @@ pub(super) fn player_view_record_bytes(record: &PlayerViewRecord) -> usize {
         + record.biome().map_or(0, |_| 1)
 }
 
-fn stack_bytes() -> usize {
-    2 + 1 + 2
+fn stack_bytes(stack: &domain::ItemStack) -> usize {
+    2 + 1 + 2 + stack.heap_bytes_estimate()
+}
+
+fn stacks_bytes(stacks: &[domain::ItemStack]) -> usize {
+    stacks.iter().map(stack_bytes).sum()
 }
 
 pub(super) fn inventory_ui_record_bytes(record: &InventoryUiRecord) -> usize {
@@ -142,15 +148,27 @@ pub(super) fn inventory_ui_record_bytes(record: &InventoryUiRecord) -> usize {
         + 1
         + match record.view() {
             InventoryUiView::Inventory(state) => {
-                1 + (state.hotbar().len() + state.backpack().len()) * stack_bytes()
+                1 + stacks_bytes(state.hotbar())
+                    + stacks_bytes(state.backpack())
+                    + stacks_bytes(state.armor())
+                    + stack_bytes(&state.carried())
             }
             InventoryUiView::Crafting(state) => {
-                1 + state.slots().len() * stack_bytes() + stack_bytes() + 1
+                1 + stacks_bytes(state.slots()) + stack_bytes(&state.output()) + 1
             }
-            InventoryUiView::Furnace(_state) => 1 + stack_bytes() * 3 + 1 + 2,
-            InventoryUiView::Chest(state) => 1 + state.items().len() * stack_bytes(),
+            InventoryUiView::Furnace(state) => {
+                1 + stack_bytes(&state.input())
+                    + stack_bytes(&state.fuel())
+                    + stack_bytes(&state.output())
+                    + 1
+                    + 2
+            }
+            InventoryUiView::Chest(state) => 1 + stacks_bytes(state.items()),
             InventoryUiView::Closed(_) => 1 + 1 + 8 + 1 + 4,
             InventoryUiView::Rejected(_) => 1 + 8 + 1,
+            InventoryUiView::Cooldown(cooldown) => {
+                1 + 4 + 1 + cooldown.group().heap_bytes_estimate()
+            }
         }
         + record.token().map_or(0, |_| 1 + 8 + 1 + 8 + 1 + 4 + 8)
         + record.outcome().map_or(0, |outcome| match outcome {

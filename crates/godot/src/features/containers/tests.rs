@@ -73,12 +73,12 @@ fn inventory_state(
     armor_entries: &[(usize, ItemStack)],
 ) -> ContainersState {
     let mut backpack = [ItemStack::EMPTY; BACKPACK_SLOTS];
-    for &(index, item) in backpack_entries {
-        backpack[index] = item;
+    for (index, item) in backpack_entries {
+        backpack[*index] = item.clone();
     }
     let mut armor = [ItemStack::EMPTY; ARMOR_SLOTS];
-    for &(index, item) in armor_entries {
-        armor[index] = item;
+    for (index, item) in armor_entries {
+        armor[*index] = item.clone();
     }
     let inv = InventoryState::try_new(InventoryStateParts {
         selected: HotbarSlot::new(0).unwrap(),
@@ -147,8 +147,8 @@ fn chest_state(carried: ItemStack, chest_entries: &[(usize, ItemStack)]) -> Cont
     let reference = container_ref(ContainerKind::Chest);
     let token = ContainerToken::try_new(epoch(), reference, ConfirmedRevision::new(2)).unwrap();
     let mut chest_items = [ItemStack::EMPTY; 27];
-    for &(index, item) in chest_entries {
-        chest_items[index] = item;
+    for (index, item) in chest_entries {
+        chest_items[*index] = item.clone();
     }
     let chest = ChestState::try_new(ChestStateParts {
         container: reference,
@@ -430,17 +430,17 @@ fn state_ingests_all_six_inventory_ui_variants_and_emits_host_mode_syncs() {
     let helmet = ItemStack::try_new(items::ITEM_IRON_HELMET, 1, 165).unwrap();
 
     let mut hotbar = [ItemStack::EMPTY; HOTBAR_SLOTS];
-    hotbar[0] = stone;
+    hotbar[0] = stone.clone();
     let mut backpack = [ItemStack::EMPTY; BACKPACK_SLOTS];
-    backpack[0] = coal;
+    backpack[0] = coal.clone();
     let mut armor = [ItemStack::EMPTY; ARMOR_SLOTS];
-    armor[0] = helmet;
+    armor[0] = helmet.clone();
     let inv = InventoryState::try_new(InventoryStateParts {
         selected: HotbarSlot::new(0).unwrap(),
         hotbar,
         backpack,
         armor,
-        carried: ingot,
+        carried: ingot.clone(),
     })
     .unwrap();
 
@@ -448,11 +448,11 @@ fn state_ingests_all_six_inventory_ui_variants_and_emits_host_mode_syncs() {
         CraftingViewToken::try_new(epoch(), ConfirmedRevision::new(1), CraftingSize::Workbench)
             .unwrap();
     let mut grid = [ItemStack::EMPTY; 9];
-    grid[0] = stone;
+    grid[0] = stone.clone();
     let wb_state = CraftingState::try_new(CraftingStateParts {
         size: CraftingSize::Workbench,
         slots: grid,
-        output: ingot,
+        output: ingot.clone(),
     })
     .unwrap();
     let frame1 = admitted_frame(
@@ -503,7 +503,7 @@ fn state_ingests_all_six_inventory_ui_variants_and_emits_host_mode_syncs() {
     let chest_token =
         ContainerToken::try_new(epoch(), chest_ref, ConfirmedRevision::new(2)).unwrap();
     let mut chest_items = [ItemStack::EMPTY; 27];
-    chest_items[4] = stone;
+    chest_items[4] = stone.clone();
     let chest = ChestState::try_new(ChestStateParts {
         container: chest_ref,
         items: chest_items,
@@ -547,9 +547,9 @@ fn state_ingests_all_six_inventory_ui_variants_and_emits_host_mode_syncs() {
         ContainerToken::try_new(epoch(), furnace_ref, ConfirmedRevision::new(3)).unwrap();
     let furnace = FurnaceState::try_new(FurnaceStateParts {
         container: furnace_ref,
-        input: stone,
-        fuel: coal,
-        output: ingot,
+        input: stone.clone(),
+        fuel: coal.clone(),
+        output: ingot.clone(),
         progress_ticks: 100,
         burn_ticks: 400,
         burn_total: 1600,
@@ -773,7 +773,7 @@ fn token_only_screen_refresh_preserves_hover_and_double_click_tracking() {
 fn left_even_split_drag_previews_and_emits_quick_craft_batch() {
     let mut clicks = ContainerClickState::default();
     let carried = stack(items::ITEM_STONE, 10);
-    let state = inventory_state(carried, &[(1, stack(items::ITEM_STONE, 62))], &[]);
+    let state = inventory_state(carried.clone(), &[(1, stack(items::ITEM_STONE, 62))], &[]);
 
     assert_eq!(
         clicks.on_mouse_press(
@@ -874,7 +874,7 @@ fn left_even_split_drag_previews_and_emits_quick_craft_batch() {
 fn right_single_each_drag_previews_and_emits_quick_craft_batch() {
     let mut clicks = ContainerClickState::default();
     let carried = stack(items::ITEM_STONE, 5);
-    let state = chest_state(carried, &[(1, stack(items::ITEM_STONE, 2))]);
+    let state = chest_state(carried.clone(), &[(1, stack(items::ITEM_STONE, 2))]);
 
     assert_eq!(
         clicks.on_mouse_press(
@@ -1257,7 +1257,7 @@ fn invalid_drag_targets_and_count_cap_are_skipped() {
 
     let helmet = ItemStack::try_new(items::ITEM_IRON_HELMET, 1, 165).unwrap();
     let boots = ItemStack::try_new(items::ITEM_IRON_BOOTS, 1, 195).unwrap();
-    let helmet_empty = inventory_state(helmet, &[], &[]);
+    let helmet_empty = inventory_state(helmet.clone(), &[], &[]);
     clicks.on_mouse_press(
         ScreenKind::Inventory,
         &helmet_empty,
@@ -1281,7 +1281,7 @@ fn invalid_drag_targets_and_count_cap_are_skipped() {
         }]
     );
 
-    let helmet_full = inventory_state(helmet, &[], &[(0, helmet)]);
+    let helmet_full = inventory_state(helmet.clone(), &[], &[(0, helmet)]);
     clicks.on_mouse_press(
         ScreenKind::Inventory,
         &helmet_full,

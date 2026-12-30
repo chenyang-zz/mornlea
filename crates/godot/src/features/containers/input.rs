@@ -51,11 +51,12 @@ impl ContainersState {
 
     pub(crate) fn carried(&self) -> ItemStack {
         self.inventory
+            .as_ref()
             .map_or(ItemStack::EMPTY, InventoryState::carried)
     }
 
     pub(crate) fn furnace(&self) -> Option<FurnaceState> {
-        self.furnace
+        self.furnace.clone()
     }
 
     #[cfg(test)]
@@ -69,6 +70,7 @@ impl ContainersState {
             .filter(|tok| tok.size() == CraftingSize::Personal)?;
         let has_grid_items = self
             .crafting
+            .as_ref()
             .filter(|c| c.size() == CraftingSize::Personal)
             .is_some_and(|c| c.slots().iter().take(4).any(|s| *s != ItemStack::EMPTY));
         if !has_grid_items && self.carried() == ItemStack::EMPTY {
@@ -90,6 +92,7 @@ impl ContainersState {
                     ScreenKind::Chest | ScreenKind::Furnace => None,
                 };
                 self.crafting
+                    .as_ref()
                     .filter(|c| Some(c.size()) == expected)
                     .map_or(ItemStack::EMPTY, CraftingState::output)
             }
@@ -100,29 +103,43 @@ impl ContainersState {
                     ScreenKind::Chest | ScreenKind::Furnace => None,
                 };
                 self.crafting
+                    .as_ref()
                     .filter(|c| Some(c.size()) == expected)
-                    .and_then(|c| c.slots().get(index).copied())
+                    .and_then(|c| c.slots().get(index).cloned())
                     .unwrap_or(ItemStack::EMPTY)
             }
             SlotRole::Armor(index) => self
                 .inventory
-                .and_then(|inv| inv.armor().get(index).copied())
+                .as_ref()
+                .and_then(|inv| inv.armor().get(index).cloned())
                 .unwrap_or(ItemStack::EMPTY),
             SlotRole::Backpack(index) => self
                 .inventory
-                .and_then(|inv| inv.backpack().get(index).copied())
+                .as_ref()
+                .and_then(|inv| inv.backpack().get(index).cloned())
                 .unwrap_or(ItemStack::EMPTY),
             SlotRole::Hotbar(index) => self
                 .inventory
-                .and_then(|inv| inv.hotbar().get(index).copied())
+                .as_ref()
+                .and_then(|inv| inv.hotbar().get(index).cloned())
                 .unwrap_or(ItemStack::EMPTY),
             SlotRole::Chest(index) => self
                 .chest
-                .and_then(|c| c.items().get(index).copied())
+                .as_ref()
+                .and_then(|c| c.items().get(index).cloned())
                 .unwrap_or(ItemStack::EMPTY),
-            SlotRole::FurnaceInput => self.furnace.map_or(ItemStack::EMPTY, FurnaceState::input),
-            SlotRole::FurnaceFuel => self.furnace.map_or(ItemStack::EMPTY, FurnaceState::fuel),
-            SlotRole::FurnaceOutput => self.furnace.map_or(ItemStack::EMPTY, FurnaceState::output),
+            SlotRole::FurnaceInput => self
+                .furnace
+                .as_ref()
+                .map_or(ItemStack::EMPTY, FurnaceState::input),
+            SlotRole::FurnaceFuel => self
+                .furnace
+                .as_ref()
+                .map_or(ItemStack::EMPTY, FurnaceState::fuel),
+            SlotRole::FurnaceOutput => self
+                .furnace
+                .as_ref()
+                .map_or(ItemStack::EMPTY, FurnaceState::output),
         }
     }
 
@@ -140,15 +157,16 @@ impl ContainersState {
                 let upsert = record.header().operation() == FamilyOperation::Upsert;
                 match record.view() {
                     InventoryUiView::Inventory(state) => {
-                        self.inventory = upsert.then_some(*state);
+                        self.inventory = upsert.then(|| state.clone());
                         update.changed = true;
                     }
                     InventoryUiView::Crafting(state) => {
                         let was_workbench = self
                             .crafting
+                            .as_ref()
                             .is_some_and(|c| c.size() == CraftingSize::Workbench);
                         if upsert {
-                            self.crafting = Some(*state);
+                            self.crafting = Some(state.clone());
                             self.crafting_token = record.crafting_token().copied();
                             if state.size() == CraftingSize::Workbench {
                                 if let Some(token) = record.crafting_token().copied() {
@@ -168,7 +186,7 @@ impl ContainersState {
                     }
                     InventoryUiView::Chest(state) => {
                         if upsert {
-                            self.chest = Some(*state);
+                            self.chest = Some(state.clone());
                             self.furnace = None;
                             self.container_token = record.token().copied();
                             if let Some(token) = record.token().copied() {
@@ -186,7 +204,7 @@ impl ContainersState {
                     }
                     InventoryUiView::Furnace(state) => {
                         if upsert {
-                            self.furnace = Some(*state);
+                            self.furnace = Some(state.clone());
                             self.chest = None;
                             self.container_token = record.token().copied();
                             if let Some(token) = record.token().copied() {
@@ -203,11 +221,19 @@ impl ContainersState {
                         update.changed = true;
                     }
                     InventoryUiView::Closed(reference) => {
-                        if self.chest.is_some_and(|c| c.container() == *reference) {
+                        if self
+                            .chest
+                            .as_ref()
+                            .is_some_and(|c| c.container() == *reference)
+                        {
                             self.chest = None;
                             self.container_token = None;
                         }
-                        if self.furnace.is_some_and(|f| f.container() == *reference) {
+                        if self
+                            .furnace
+                            .as_ref()
+                            .is_some_and(|f| f.container() == *reference)
+                        {
                             self.furnace = None;
                             self.container_token = None;
                         }
@@ -219,6 +245,7 @@ impl ContainersState {
                         update.rejected = true;
                         update.changed = true;
                     }
+                    InventoryUiView::Cooldown(_) => {}
                 }
             }
         }

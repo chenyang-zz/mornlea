@@ -473,7 +473,7 @@ fn live_mining_predicts_break_and_restores_confirmed_terrain_on_rejection() {
             match family.records() {
                 FamilyRecords::InventoryUi(records) => {
                     inventory.extend(records.iter().filter_map(|record| match record.view() {
-                        InventoryUiView::Inventory(state) => Some(state.backpack()[0]),
+                        InventoryUiView::Inventory(state) => Some(state.backpack()[0].clone()),
                         _ => None,
                     }));
                 }
@@ -540,7 +540,7 @@ fn live_mining_predicts_break_and_restores_confirmed_terrain_on_rejection() {
 
     let dirt = ItemStack::try_new(ITEM_DIRT, 1, 0).unwrap();
     let mut backpack = [ItemStack::EMPTY; domain::items::BACKPACK_SLOTS];
-    backpack[0] = dirt;
+    backpack[0] = dirt.clone();
     c.feed(ServerPacket::InventoryState(
         protocol::InventoryState::new(
             0,
@@ -561,6 +561,7 @@ fn live_mining_predicts_break_and_restores_confirmed_terrain_on_rejection() {
                 item: ITEM_DIRT,
                 count: 1,
                 durability: 0,
+                components: None,
             }],
         )
         .unwrap(),
@@ -569,7 +570,7 @@ fn live_mining_predicts_break_and_restores_confirmed_terrain_on_rejection() {
     let frame = c.core.snapshot(c.epoch).unwrap();
     assert_eq!(
         inventory_and_drops(&frame),
-        (vec![dirt], vec![ActorId::Drop(drop)])
+        (vec![dirt.clone()], vec![ActorId::Drop(drop)])
     );
 }
 

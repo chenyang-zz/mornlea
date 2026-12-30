@@ -179,6 +179,7 @@ fn encode_server_payload(packet: &ServerPacket) -> Vec<u8> {
         ServerPacket::RemotePlayerDespawn(record) => record.encode_into(&mut buffer),
         ServerPacket::RemotePlayerStates(record) => record.encode_into(&mut buffer),
         ServerPacket::InventoryState(record) => record.encode_into(&mut buffer),
+        ServerPacket::ItemCooldown(record) => record.encode_into(&mut buffer),
         ServerPacket::ItemDropUpserts(record) => record.encode_into(&mut buffer),
         ServerPacket::ItemDropRemoves(record) => record.encode_into(&mut buffer),
         ServerPacket::FurnaceState(record) => record.encode_into(&mut buffer),

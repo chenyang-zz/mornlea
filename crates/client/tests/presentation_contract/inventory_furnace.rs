@@ -233,7 +233,7 @@ fn assert_confirmed_order(entry: &OrderedRecord<InventoryUiRecord>, revision: u6
 
 fn furnace_view(entry: &OrderedRecord<InventoryUiRecord>) -> FurnaceState {
     match entry.record().view() {
-        InventoryUiView::Furnace(state) => *state,
+        InventoryUiView::Furnace(state) => state.clone(),
         other => panic!("furnace record carries a foreign view tag: {other:?}"),
     }
 }
@@ -254,7 +254,7 @@ fn furnace_open_projects_complete_state_with_local_token() {
     let mut provider = admitted_mirror(EPOCH);
     let reference = furnace_ref(9);
     let opened = transcript_state(9);
-    let staged_revision = commit(&mut provider, EPOCH, Event::FurnaceState(opened));
+    let staged_revision = commit(&mut provider, EPOCH, Event::FurnaceState(opened.clone()));
     assert_eq!(staged_revision.get(), 1);
     assert_eq!(
         provider.mirror().container_revision(&reference),
@@ -374,15 +374,26 @@ fn furnace_material_states_project_verbatim() {
     ];
     for (input, output, label) in materials {
         let mut provider = admitted_mirror(EPOCH);
-        let published = furnace_state(9, input, stack(ITEM_COAL, 2), output, 137, 1463);
-        commit(&mut provider, EPOCH, Event::FurnaceState(published));
+        let published = furnace_state(
+            9,
+            input.clone(),
+            stack(ITEM_COAL, 2),
+            output.clone(),
+            137,
+            1463,
+        );
+        commit(&mut provider, EPOCH, Event::FurnaceState(published.clone()));
 
         let fixture = view_fixture();
         let records = project_furnace(&fixture.view_of(&provider, EPOCH)).expect(label);
         assert_eq!(records.len(), 1, "{label}");
         assert_eq!(furnace_view(&records[0]), published, "{label}");
-        assert_eq!(furnace_view(&records[0]).input(), input, "{label}");
-        assert_eq!(furnace_view(&records[0]).output(), output, "{label}");
+        assert_eq!(furnace_view(&records[0]).input(), input.clone(), "{label}");
+        assert_eq!(
+            furnace_view(&records[0]).output(),
+            output.clone(),
+            "{label}"
+        );
         assert_eq!(
             furnace_view(&records[0]).fuel(),
             stack(ITEM_COAL, 2),
@@ -402,7 +413,7 @@ fn checked_timer_bounds_admit_extremes_reject_plus_one() {
         199,
         1600,
     );
-    commit(&mut provider, EPOCH, Event::FurnaceState(extremes));
+    commit(&mut provider, EPOCH, Event::FurnaceState(extremes.clone()));
 
     let fixture = view_fixture();
     let records = project_furnace(&fixture.view_of(&provider, EPOCH))
@@ -463,7 +474,7 @@ fn completion_republication_updates_output_whole_never_partial() {
     let mut provider = admitted_mirror(EPOCH);
     let reference = furnace_ref(9);
     let smelting = transcript_state(9);
-    commit(&mut provider, EPOCH, Event::FurnaceState(smelting));
+    commit(&mut provider, EPOCH, Event::FurnaceState(smelting.clone()));
     let completed = furnace_state(
         9,
         stack(ITEM_RAW_IRON, 6),
@@ -472,7 +483,7 @@ fn completion_republication_updates_output_whole_never_partial() {
         0,
         1207,
     );
-    commit(&mut provider, EPOCH, Event::FurnaceState(completed));
+    commit(&mut provider, EPOCH, Event::FurnaceState(completed.clone()));
 
     let fixture = view_fixture();
     let view = fixture.view_of(&provider, EPOCH);
@@ -539,7 +550,11 @@ fn exhausted_fuel_extinguished_burn_projects_exact_state() {
         84,
         0,
     );
-    commit(&mut provider, EPOCH, Event::FurnaceState(extinguished));
+    commit(
+        &mut provider,
+        EPOCH,
+        Event::FurnaceState(extinguished.clone()),
+    );
 
     let fixture = view_fixture();
     let records = project_furnace(&fixture.view_of(&provider, EPOCH))
@@ -569,7 +584,7 @@ fn new_generation_replaces_view_and_late_state_refuses_whole() {
     let mut provider = admitted_mirror(EPOCH);
     let current_reference = furnace_ref(9);
     let opened = transcript_state(9);
-    commit(&mut provider, EPOCH, Event::FurnaceState(opened));
+    commit(&mut provider, EPOCH, Event::FurnaceState(opened.clone()));
 
     let next = furnace_state(
         10,
@@ -579,7 +594,7 @@ fn new_generation_replaces_view_and_late_state_refuses_whole() {
         1,
         1599,
     );
-    commit(&mut provider, EPOCH, Event::FurnaceState(next));
+    commit(&mut provider, EPOCH, Event::FurnaceState(next.clone()));
 
     let fixture = view_fixture();
     let view = fixture.view_of(&provider, EPOCH);
@@ -636,7 +651,7 @@ fn matching_close_retires_view_and_stale_close_changes_nothing() {
         137,
         1463,
     );
-    commit(&mut provider, EPOCH, Event::FurnaceState(current));
+    commit(&mut provider, EPOCH, Event::FurnaceState(current.clone()));
 
     let fixture = view_fixture();
     let baseline =
@@ -681,7 +696,7 @@ fn old_epoch_rejects_whole_projection_without_partial_output() {
     let fixture = view_fixture();
     let mut provider = admitted_mirror(EPOCH);
     let opened = transcript_state(9);
-    commit(&mut provider, EPOCH, Event::FurnaceState(opened));
+    commit(&mut provider, EPOCH, Event::FurnaceState(opened.clone()));
 
     let stale_epoch = AcceptedObservation::try_new(
         ObservationKey::try_new(
@@ -804,7 +819,11 @@ fn fresh_epoch_starts_empty_and_attributes_its_own_epoch() {
 
     let reopened = transcript_state(9);
     let reference = reopened.container();
-    commit(&mut fresh, fresh_epoch_value, Event::FurnaceState(reopened));
+    commit(
+        &mut fresh,
+        fresh_epoch_value,
+        Event::FurnaceState(reopened.clone()),
+    );
 
     let fixture = view_fixture();
     let records = project_furnace(&fixture.view_of(&fresh, fresh_epoch_value))

@@ -176,7 +176,8 @@ fn source_tick(event: &Event) -> Option<u64> {
         | Event::Chat(_)
         | Event::CompanionDespawn(_)
         | Event::PlaceBlockSucceeded(_)
-        | Event::CraftingState(_) => None,
+        | Event::CraftingState(_)
+        | Event::ItemCooldown(_) => None,
     }
 }
 
@@ -307,7 +308,12 @@ fn observation_dynamic_bytes(observation: &AcceptedObservation) -> Result<usize,
         BlockChanges(packet) => add(&mut total, storage(&packet.changes)?)?,
         ForgetChunks(packet) => add(&mut total, storage(&packet.chunks)?)?,
         RemotePlayerStates(packet) => add(&mut total, storage(&packet.players)?)?,
-        ItemDropUpserts(packet) => add(&mut total, storage(&packet.drops)?)?,
+        ItemDropUpserts(packet) => {
+            add(&mut total, storage(&packet.drops)?)?;
+            for drop in &packet.drops {
+                add(&mut total, arc_components_bytes(drop.components.as_deref()))?;
+            }
+        }
         ItemDropRemoves(packet) => add(&mut total, storage(&packet.ids)?)?,
         CompanionStates(packet) => add(&mut total, storage(&packet.states)?)?,
         HostileSpawn(packet) => add(&mut total, storage(&packet.spawns)?)?,
@@ -339,19 +345,50 @@ fn observation_dynamic_bytes(observation: &AcceptedObservation) -> Result<usize,
         }
         LoginReject(packet) => add(&mut total, packet.message.capacity())?,
         Disconnect(packet) => add(&mut total, packet.message.capacity())?,
+        InventoryState(packet) => {
+            for stack in packet
+                .hotbar
+                .iter()
+                .chain(&packet.backpack)
+                .chain(&packet.armor)
+                .chain(std::iter::once(&packet.carried))
+            {
+                add(&mut total, arc_components_bytes(stack.components()))?;
+            }
+        }
+        FurnaceState(packet) => {
+            for stack in [&packet.input, &packet.fuel, &packet.output] {
+                add(&mut total, arc_components_bytes(stack.components()))?;
+            }
+        }
+        ChestState(packet) => {
+            for stack in &packet.items {
+                add(&mut total, arc_components_bytes(stack.components()))?;
+            }
+        }
+        CraftingState(packet) => {
+            for stack in packet.slots.iter().chain(std::iter::once(&packet.output)) {
+                add(&mut total, arc_components_bytes(stack.components()))?;
+            }
+        }
+        ItemCooldown(packet) => {
+            add(&mut total, packet.group.heap_bytes_estimate())?;
+        }
         LoginSuccess(_)
         | PlayerState(_)
         | CommandRejected(_)
         | KeepAlive(_)
         | RemotePlayerDespawn(_)
-        | InventoryState(_)
-        | FurnaceState(_)
         | ContainerClosed(_)
-        | ChestState(_)
         | CompanionDespawn(_)
         | PlaceBlockSucceeded(_)
-        | CraftingState(_)
         | CombatHit(_) => {}
     }
     Ok(total)
+}
+
+fn arc_components_bytes(components: Option<&domain::ItemComponents>) -> usize {
+    components.map_or(0, |data| {
+        2 * std::mem::size_of::<usize>() + data.heap_bytes_estimate()
+    })
 }

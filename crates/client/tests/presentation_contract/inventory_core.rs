@@ -35,11 +35,11 @@ fn inventory_state(
 ) -> InventoryState {
     let mut hotbar_slots = [ItemStack::EMPTY; 9];
     for (index, value) in hotbar {
-        hotbar_slots[*index] = *value;
+        hotbar_slots[*index] = value.clone();
     }
     let mut backpack_slots = [ItemStack::EMPTY; 27];
     for (index, value) in backpack {
-        backpack_slots[*index] = *value;
+        backpack_slots[*index] = value.clone();
     }
     InventoryState::try_new(InventoryStateParts {
         selected: hotbar_slot(selected),
@@ -52,7 +52,7 @@ fn inventory_state(
 }
 
 fn inventory_event(state: InventoryState) -> Event {
-    Event::InventoryState(state)
+    Event::InventoryState(state.clone())
 }
 
 fn rejected_selection_event(sequence: u64, reason: RejectReason) -> Event {
@@ -167,7 +167,7 @@ fn view_fixture() -> ViewFixture {
 
 fn inventory_view(entry: &OrderedRecord<InventoryUiRecord>) -> InventoryState {
     match entry.record().view() {
-        InventoryUiView::Inventory(state) => *state,
+        InventoryUiView::Inventory(state) => state.clone(),
         other => panic!("inventory record carries a foreign view tag: {other:?}"),
     }
 }
@@ -259,13 +259,13 @@ fn complete_nine_hotbar_and_twenty_seven_backpack_layout() {
     }
     let state = InventoryState::try_new(InventoryStateParts {
         selected: hotbar_slot(8),
-        hotbar: expected_hotbar,
-        backpack: expected_backpack,
+        hotbar: expected_hotbar.clone(),
+        backpack: expected_backpack.clone(),
         armor: [ItemStack::EMPTY; 4],
         carried: ItemStack::EMPTY,
     })
     .expect("checked inventory state");
-    commit(&mut provider, inventory_event(state));
+    commit(&mut provider, inventory_event(state.clone()));
 
     let fixture = view_fixture();
     let records = project_inventory(&fixture.view_of(&provider)).expect("full layout projects");
@@ -379,7 +379,7 @@ fn malformed_counts_never_become_observations() {
 fn rejected_selection_and_unconfirmed_input_never_change_contents() {
     let mut provider = admitted_mirror(EPOCH);
     let confirmed = inventory_state(3, &[(0, stack(1, 12))], &[(2, stack(2, 30))]);
-    commit(&mut provider, inventory_event(confirmed));
+    commit(&mut provider, inventory_event(confirmed.clone()));
 
     let mut fixture = view_fixture();
     fixture.admit_input(9, ClientIntentKind::SelectHotbar);
@@ -416,7 +416,7 @@ fn rejected_selection_and_unconfirmed_input_never_change_contents() {
     );
 
     let authoritative = inventory_state(4, &[(0, stack(1, 11))], &[(2, stack(2, 30))]);
-    commit(&mut provider, inventory_event(authoritative));
+    commit(&mut provider, inventory_event(authoritative.clone()));
     let records = project_inventory(&fixture.view_of(&provider)).expect("authoritative projects");
     assert_eq!(records.len(), 2, "one record per confirmed publication");
     assert_eq!(inventory_view(&records[0]), confirmed);
@@ -490,7 +490,7 @@ fn reset_clears_projection_and_old_epoch_rejects_whole() {
 fn late_or_duplicate_inputs_leave_committed_state_unchanged() {
     let mut provider = admitted_mirror(EPOCH);
     let confirmed = inventory_state(2, &[(0, stack(1, 12))], &[(26, stack(2, 30))]);
-    commit(&mut provider, inventory_event(confirmed));
+    commit(&mut provider, inventory_event(confirmed.clone()));
 
     let fixture = view_fixture();
     let baseline = project_inventory(&fixture.view_of(&provider)).expect("baseline projects");
@@ -513,13 +513,13 @@ fn late_or_duplicate_inputs_leave_committed_state_unchanged() {
     let later = inventory_state(7, &[(1, stack(1, 1))], &[]);
     assert!(
         provider
-            .commit(&staged(&provider, 1, inventory_event(later),))
+            .commit(&staged(&provider, 1, inventory_event(later.clone()),))
             .is_err(),
         "a revision the mirror already issued is a duplicate"
     );
     assert!(
         provider
-            .commit(&staged(&provider, 0, inventory_event(later),))
+            .commit(&staged(&provider, 0, inventory_event(later.clone()),))
             .is_err(),
         "a backward revision is a malformed observation identity"
     );
@@ -564,5 +564,51 @@ fn source_order_across_publications_never_comes_from_ticks() {
             .windows(2)
             .all(|pair| pair[0].order() < pair[1].order()),
         "order follows the observation keys alone"
+    );
+}
+
+#[test]
+fn item_cooldown_mirrors_and_projects_upsert_and_remove() {
+    use client::contracts::FamilyOperation;
+    use domain::items::ResourceId;
+    use domain::{CooldownGroup, ItemCooldown};
+
+    let mut provider = admitted_mirror(EPOCH);
+    let group = CooldownGroup::Named(ResourceId::try_new("mornlea:pearls").unwrap());
+    commit(
+        &mut provider,
+        Event::ItemCooldown(ItemCooldown::try_new(group.clone(), 20).unwrap()),
+    );
+    assert_eq!(provider.mirror().inventory().cooldown_ticks(&group), 20);
+    let fixture = view_fixture();
+    let active = project_inventory(&fixture.view_of(&provider)).expect("cooldown projects");
+    assert_eq!(active.len(), 1);
+    assert_eq!(
+        active[0].record().header().operation(),
+        FamilyOperation::Upsert
+    );
+    assert_eq!(
+        *active[0].stable_key(),
+        StableRecordKey::Inventory {
+            topic: InventoryTopic::Cooldown,
+            identity: None,
+        }
+    );
+    assert_eq!(
+        active[0].record().view(),
+        &InventoryUiView::Cooldown(ItemCooldown::try_new(group.clone(), 20).unwrap())
+    );
+
+    commit(
+        &mut provider,
+        Event::ItemCooldown(ItemCooldown::clear(group.clone())),
+    );
+    assert_eq!(provider.mirror().inventory().cooldown_ticks(&group), 0);
+    assert!(provider.mirror().inventory().cooldowns().is_empty());
+    let cleared = project_inventory(&fixture.view_of(&provider)).expect("clear projects");
+    assert_eq!(cleared.len(), 2);
+    assert_eq!(
+        cleared[1].record().header().operation(),
+        FamilyOperation::Remove
     );
 }

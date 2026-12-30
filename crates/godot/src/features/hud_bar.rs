@@ -30,10 +30,14 @@ pub(crate) fn hotbar_from_inventory(state: &domain::InventoryState) -> Option<Ho
         return None;
     }
     let mut slots = [ItemStack::EMPTY; HOTBAR_SLOTS];
-    slots.copy_from_slice(state.hotbar());
+    slots.clone_from_slice(state.hotbar());
+    let selected_name = slots[selected]
+        .custom_name()
+        .and_then(HudLabel::from_truncated)
+        .or_else(|| HudLabel::from_str(item_name(slots[selected].item())));
     Some(Hotbar {
         selected,
-        selected_name: HudLabel::from_str(item_name(slots[selected].item())),
+        selected_name,
         slots,
     })
 }
@@ -303,6 +307,7 @@ impl MornleaHudBar {
             return;
         }
         let (mut container, mut inventory, mut survival) = (self.container_open, None, None);
+        let mut cooldowns = Vec::new();
         for family in frame.families() {
             match family.records() {
                 FamilyRecords::InventoryUi(records) => {
@@ -322,6 +327,9 @@ impl MornleaHudBar {
                             InventoryUiView::Inventory(_) => {
                                 self.held_item = ITEM_NONE;
                                 inventory = Some(None);
+                            }
+                            InventoryUiView::Cooldown(cooldown) => {
+                                cooldowns.push(cooldown.clone());
                             }
                             InventoryUiView::Crafting(_) | InventoryUiView::Rejected(_) => {}
                         }
@@ -354,6 +362,12 @@ impl MornleaHudBar {
             }
         }
         self.accept_admitted(true, container);
+        if let Some(canvas) = self.canvas.as_mut()
+            && !cooldowns.is_empty()
+        {
+            let mut guard = canvas.bind_mut();
+            cooldowns.iter().for_each(|c| guard.apply_cooldown_typed(c));
+        }
         let next = self.compose_extras(
             self.live_extras.third_person,
             self.live_extras.hide_hud,

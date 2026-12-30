@@ -163,11 +163,35 @@ impl ActorConfirmed {
 pub struct InventoryConfirmed {
     containers: BTreeMap<ContainerRef, ConfirmedRevision>,
     crafting: Vec<(CraftingSize, ConfirmedRevision)>,
+    cooldowns: BTreeMap<domain::CooldownGroup, u32>,
 }
 
 impl InventoryConfirmed {
     pub fn try_new() -> Result<Self, ClientError> {
         Ok(Self::default())
+    }
+
+    pub fn cooldowns(&self) -> &BTreeMap<domain::CooldownGroup, u32> {
+        &self.cooldowns
+    }
+
+    pub fn cooldown_ticks(&self, group: &domain::CooldownGroup) -> u32 {
+        self.cooldowns.get(group).copied().unwrap_or(0)
+    }
+
+    pub fn apply_cooldown(&mut self, cooldown: &domain::ItemCooldown) -> Result<(), ClientError> {
+        if cooldown.duration_ticks() == 0 {
+            self.cooldowns.remove(cooldown.group());
+            return Ok(());
+        }
+        if self.cooldowns.len() >= domain::items::MAX_ACTIVE_COOLDOWNS
+            && !self.cooldowns.contains_key(cooldown.group())
+        {
+            return Err(ClientError::Capacity);
+        }
+        self.cooldowns
+            .insert(cooldown.group().clone(), cooldown.duration_ticks());
+        Ok(())
     }
 
     pub fn container_revision(&self, reference: &ContainerRef) -> Option<ConfirmedRevision> {

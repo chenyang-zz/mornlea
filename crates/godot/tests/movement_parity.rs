@@ -101,7 +101,7 @@ fn player_record(
             respawn_present: false,
             respawn_position: [0.0; 3],
             respawn_dimension: 0,
-            armor: [ItemStack::default(); 4],
+            armor: std::array::from_fn(|_| ItemStack::default()),
         }),
     )
     .expect("actor")
@@ -601,6 +601,7 @@ fn bow_draw_walk_and_release_matches_server_bit_exact() {
             respawn: None,
             workbench: None,
         },
+        item_cooldowns: Default::default(),
     }))
     .expect("runtime");
     let mut inv = InventoryRecord::empty();
@@ -608,11 +609,13 @@ fn bow_draw_walk_and_release_matches_server_bit_exact() {
         item: domain::items::ITEM_BOW,
         count: 1,
         durability: 120,
+        components: None,
     };
     inv.slots[1] = ItemStack {
         item: domain::items::ITEM_ARROW,
         count: 5,
         durability: 0,
+        components: None,
     };
     ctx.preload_inventory(actor_key, inv);
     for x in -16..=16 {

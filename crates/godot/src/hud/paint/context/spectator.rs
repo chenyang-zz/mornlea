@@ -313,7 +313,7 @@ mod tests {
     #[test]
     fn fading_keeps_pointer_hit_testing_aligned_and_expiration_clears_the_menu() {
         let page = SpectatorPage::default();
-        let layout = Layout::new(Vector2::new(320., 240.), Default::default()).unwrap();
+        let layout = Layout::new(Vector2::new(320., 240.), &Default::default()).unwrap();
         let mut menu = SpectatorMenu::default();
         menu.activate(page);
         assert_eq!(menu.hit(&layout, Vector2::new(80., 224.)), Some(0));

@@ -13,7 +13,7 @@ pub(super) struct State {
 
 impl Art {
     pub(super) fn reticle(&self, canvas: &Control, layout: &Layout, state: &Hud, blocked: bool) {
-        let e = state.extras;
+        let e = &state.extras;
         let spectator = state.context.mode == Mode::Spectator;
         let visible = !blocked
             && !e.hide_hud

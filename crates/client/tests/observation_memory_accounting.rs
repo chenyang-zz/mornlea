@@ -173,6 +173,32 @@ fn held_observation_bytes_covers_actual_retained_heap_for_dynamic_packets() {
     );
     let primed_tnt_despawn =
         ServerPacket::PrimedTntDespawn(PrimedTntDespawn::new(7, vec![tnt]).unwrap());
+    let mut comp = domain::ItemComponents::default();
+    comp.custom_name = Some(domain::items::ItemCustomName::try_new("RelicBladeOfTesting").unwrap());
+    let named_stack = domain::ItemStack::try_new_with_components(
+        domain::items::ITEM_STONE,
+        1,
+        0,
+        Some(std::sync::Arc::new(comp)),
+    )
+    .unwrap();
+    let mut hotbar = [domain::ItemStack::EMPTY; domain::items::HOTBAR_SLOTS];
+    hotbar[0] = named_stack;
+    let inventory_components = ServerPacket::InventoryState(
+        protocol::InventoryState::new(
+            0,
+            hotbar,
+            std::array::from_fn(|_| domain::ItemStack::EMPTY),
+            std::array::from_fn(|_| domain::ItemStack::EMPTY),
+            domain::ItemStack::EMPTY,
+        )
+        .unwrap(),
+    );
+    let named_group = domain::CooldownGroup::Named(
+        domain::items::ResourceId::try_new("mornlea:memory_accounting_group").unwrap(),
+    );
+    let item_cooldown =
+        ServerPacket::ItemCooldown(protocol::ItemCooldown::new(named_group, 40).unwrap());
 
     let consumption = PublicationConsumption::try_new(1, 0, 0, 0).unwrap();
     for (index, (label, packet)) in [
@@ -183,6 +209,8 @@ fn held_observation_bytes_covers_actual_retained_heap_for_dynamic_packets() {
         ("primed_tnt_spawn", primed_tnt_spawn),
         ("primed_tnt_state", primed_tnt_state),
         ("primed_tnt_despawn", primed_tnt_despawn),
+        ("inventory_components", inventory_components),
+        ("item_cooldown", item_cooldown),
     ]
     .into_iter()
     .enumerate()
@@ -195,6 +223,18 @@ fn held_observation_bytes_covers_actual_retained_heap_for_dynamic_packets() {
         });
         let after = mirror.held_observation_bytes().unwrap();
         let charged = before - after;
+        if label == "inventory_components" {
+            assert!(
+                freed > 0,
+                "{label}: expected non-zero heap deallocation on consume"
+            );
+        }
+        if label == "item_cooldown" {
+            assert!(
+                charged >= "mornlea:memory_accounting_group".len(),
+                "{label}: expected named cooldown group bytes to be charged, got {charged}"
+            );
+        }
         assert!(
             freed <= charged,
             "{label}: queued observation retained {freed} heap bytes but held_observation_bytes only charged {charged} bytes"

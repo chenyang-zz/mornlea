@@ -25,7 +25,7 @@ impl HudModelHarness {
         survival: Option<Option<Survival>>,
         extras: Option<LiveHudExtras>,
     ) -> Result<Option<(f32, f32)>, ()> {
-        let next = apply_live_patch(self.view, inventory, survival, extras).ok_or(())?;
+        let next = apply_live_patch(self.view.clone(), inventory, survival, extras).ok_or(())?;
         let pop = if self.view != next {
             let pop = self.effects.transition(&self.view, &next);
             self.view = next;
@@ -244,7 +244,7 @@ fn hotbar_populates_selected_item_name_and_clears_for_empty_slot() {
     for (sel, want) in [(0, HudLabel::from_str("Stone")), (1, None)] {
         let state = InventoryState::try_new(InventoryStateParts {
             selected: HotbarSlot::new(sel).unwrap(),
-            hotbar,
+            hotbar: hotbar.clone(),
             backpack: [ItemStack::EMPTY; items::BACKPACK_SLOTS],
             armor: [ItemStack::EMPTY; items::ARMOR_SLOTS],
             carried: ItemStack::EMPTY,

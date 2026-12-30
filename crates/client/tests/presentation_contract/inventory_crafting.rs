@@ -41,7 +41,7 @@ fn crafting_state(
 ) -> CraftingState {
     let mut slots = [ItemStack::EMPTY; 9];
     for (index, value) in cells {
-        slots[*index] = *value;
+        slots[*index] = value.clone();
     }
     CraftingState::try_new(CraftingStateParts {
         size,
@@ -167,7 +167,7 @@ fn view_fixture() -> ViewFixture {
 
 fn crafting_view(entry: &OrderedRecord<InventoryUiRecord>) -> CraftingState {
     match entry.record().view() {
-        InventoryUiView::Crafting(state) => *state,
+        InventoryUiView::Crafting(state) => state.clone(),
         other => panic!("crafting record carries a foreign view tag: {other:?}"),
     }
 }
@@ -250,7 +250,7 @@ fn personal_and_workbench_checked_sizes_project_exactly() {
         ItemStack::EMPTY,
     );
     let mut provider = admitted_mirror(EPOCH);
-    commit(&mut provider, Event::CraftingState(personal));
+    commit(&mut provider, Event::CraftingState(personal.clone()));
     commit(&mut provider, Event::CraftingState(stocked_workbench()));
 
     let fixture = view_fixture();
@@ -329,9 +329,9 @@ fn recipe_availability_projects_exactly_as_published() {
         ItemStack::EMPTY,
     );
     let idle = crafting_state(CraftingSize::Personal, &[], ItemStack::EMPTY);
-    commit(&mut provider, Event::CraftingState(valid));
-    commit(&mut provider, Event::CraftingState(unavailable));
-    commit(&mut provider, Event::CraftingState(idle));
+    commit(&mut provider, Event::CraftingState(valid.clone()));
+    commit(&mut provider, Event::CraftingState(unavailable.clone()));
+    commit(&mut provider, Event::CraftingState(idle.clone()));
 
     let fixture = view_fixture();
     let records = project_crafting(&fixture.view_of(&provider)).expect("three grids project");
@@ -355,7 +355,7 @@ fn recipe_availability_projects_exactly_as_published() {
 fn rejection_projects_separate_and_never_advances_the_confirmed_view() {
     let mut provider = admitted_mirror(EPOCH);
     let confirmed = stocked_workbench();
-    commit(&mut provider, Event::CraftingState(confirmed));
+    commit(&mut provider, Event::CraftingState(confirmed.clone()));
     assert_eq!(
         provider.mirror().crafting_revision(CraftingSize::Workbench),
         Some(ConfirmedRevision::new(1))
@@ -416,7 +416,7 @@ fn rejection_projects_separate_and_never_advances_the_confirmed_view() {
         items: [ItemStack::EMPTY; 27],
     })
     .expect("checked chest state");
-    commit(&mut provider, Event::ChestState(chest));
+    commit(&mut provider, Event::ChestState(chest.clone()));
     commit(
         &mut provider,
         Event::ContainerClosed(ContainerClosed::new(reference)),
@@ -445,7 +445,7 @@ fn crafting_token_stays_separate_from_container_tokens() {
         &[(0, stack(ITEM_STONE, 1))],
         ItemStack::EMPTY,
     );
-    commit(&mut provider, Event::CraftingState(personal));
+    commit(&mut provider, Event::CraftingState(personal.clone()));
     let epoch = provider.mirror().epoch();
     let limits = ClientLimits::try_new().expect("limits");
     let move_crafting = || InputAction {
@@ -504,7 +504,7 @@ fn crafting_token_stays_separate_from_container_tokens() {
         items: [ItemStack::EMPTY; 27],
     })
     .expect("checked chest state");
-    commit(&mut provider, Event::ChestState(chest));
+    commit(&mut provider, Event::ChestState(chest.clone()));
     assert_eq!(
         provider.mirror().container_revision(&reference),
         Some(ConfirmedRevision::new(2))
@@ -550,8 +550,8 @@ fn later_publication_advances_the_confirmed_revision_and_stales_old_tokens() {
     );
     let workbench = stocked_workbench();
     let cleared = crafting_state(CraftingSize::Personal, &[], ItemStack::EMPTY);
-    commit(&mut provider, Event::CraftingState(personal));
-    commit(&mut provider, Event::CraftingState(workbench));
+    commit(&mut provider, Event::CraftingState(personal.clone()));
+    commit(&mut provider, Event::CraftingState(workbench.clone()));
     assert_eq!(
         provider.mirror().crafting_revision(CraftingSize::Personal),
         None
@@ -590,7 +590,7 @@ fn later_publication_advances_the_confirmed_revision_and_stales_old_tokens() {
         Err(ClientError::StaleEpoch)
     );
 
-    commit(&mut provider, Event::CraftingState(cleared));
+    commit(&mut provider, Event::CraftingState(cleared.clone()));
     assert_eq!(
         provider.mirror().crafting_revision(CraftingSize::Personal),
         Some(ConfirmedRevision::new(3)),
@@ -652,7 +652,7 @@ fn later_publication_advances_the_confirmed_revision_and_stales_old_tokens() {
 fn pending_local_crafting_actions_never_debit_the_projection() {
     let mut provider = admitted_mirror(EPOCH);
     let confirmed = stocked_workbench();
-    commit(&mut provider, Event::CraftingState(confirmed));
+    commit(&mut provider, Event::CraftingState(confirmed.clone()));
 
     let mut fixture = view_fixture();
     fixture.admit_pending(9, ClientIntentKind::MenuClick);
@@ -719,7 +719,7 @@ fn pending_local_crafting_actions_never_debit_the_projection() {
         &[(0, stack(ITEM_STONE, 2))],
         ItemStack::EMPTY,
     );
-    commit(&mut provider, Event::CraftingState(taken));
+    commit(&mut provider, Event::CraftingState(taken.clone()));
     let records = project_crafting(&fixture.view_of(&provider)).expect("authoritative projects");
     assert_eq!(
         records.len(),
@@ -765,7 +765,7 @@ fn reset_clears_projection_and_old_epoch_rejects_whole() {
         &[(0, stack(ITEM_STONE, 1))],
         ItemStack::EMPTY,
     );
-    let valid = commit(&mut fresh, Event::CraftingState(personal));
+    let valid = commit(&mut fresh, Event::CraftingState(personal.clone()));
     assert_eq!(valid.get(), 1);
     let stale = provider.observations()[0].clone();
     assert_ne!(
@@ -790,7 +790,7 @@ fn reset_clears_projection_and_old_epoch_rejects_whole() {
 fn late_or_duplicate_inputs_leave_committed_state_unchanged() {
     let mut provider = admitted_mirror(EPOCH);
     let confirmed = stocked_workbench();
-    commit(&mut provider, Event::CraftingState(confirmed));
+    commit(&mut provider, Event::CraftingState(confirmed.clone()));
 
     let fixture = view_fixture();
     let baseline = project_crafting(&fixture.view_of(&provider)).expect("baseline projects");
@@ -817,13 +817,13 @@ fn late_or_duplicate_inputs_leave_committed_state_unchanged() {
     );
     assert!(
         provider
-            .commit(&staged(&provider, 1, Event::CraftingState(later)))
+            .commit(&staged(&provider, 1, Event::CraftingState(later.clone())))
             .is_err(),
         "a revision the mirror already issued is a duplicate"
     );
     assert!(
         provider
-            .commit(&staged(&provider, 0, Event::CraftingState(later)))
+            .commit(&staged(&provider, 0, Event::CraftingState(later.clone())))
             .is_err(),
         "a backward revision is a malformed observation identity"
     );

@@ -192,7 +192,7 @@ fn assert_confirmed_order(entry: &OrderedRecord<InventoryUiRecord>, revision: u6
 
 fn chest_view(entry: &OrderedRecord<InventoryUiRecord>) -> ChestState {
     match entry.record().view() {
-        InventoryUiView::Chest(state) => *state,
+        InventoryUiView::Chest(state) => state.clone(),
         other => panic!("container record carries a foreign view tag: {other:?}"),
     }
 }
@@ -213,7 +213,7 @@ fn chest_open_projects_complete_view_with_local_token() {
     let mut provider = admitted_mirror(EPOCH);
     let reference = container_ref(ContainerKind::Chest, 9);
     let opened = chest_state(9, vec![(0, stack(ITEM_STONE, 5))]);
-    let staged_revision = commit(&mut provider, EPOCH, Event::ChestState(opened));
+    let staged_revision = commit(&mut provider, EPOCH, Event::ChestState(opened.clone()));
     assert_eq!(staged_revision.get(), 1);
     assert_eq!(
         provider.mirror().container_revision(&reference),
@@ -309,8 +309,8 @@ fn move_republication_projects_only_authoritative_contents() {
     let reference = container_ref(ContainerKind::Chest, 9);
     let opened = chest_state(9, vec![(0, stack(ITEM_STONE, 5))]);
     let moved = chest_state(9, vec![(1, stack(ITEM_COAL, 2))]);
-    commit(&mut provider, EPOCH, Event::ChestState(opened));
-    commit(&mut provider, EPOCH, Event::ChestState(moved));
+    commit(&mut provider, EPOCH, Event::ChestState(opened.clone()));
+    commit(&mut provider, EPOCH, Event::ChestState(moved.clone()));
 
     let fixture = view_fixture();
     let view = fixture.view_of(&provider, EPOCH);
@@ -358,7 +358,7 @@ fn matching_close_retires_view_and_orders_after_open() {
     let mut provider = admitted_mirror(EPOCH);
     let reference = container_ref(ContainerKind::Chest, 9);
     let opened = chest_state(9, vec![(0, stack(ITEM_STONE, 5))]);
-    commit(&mut provider, EPOCH, Event::ChestState(opened));
+    commit(&mut provider, EPOCH, Event::ChestState(opened.clone()));
     commit(
         &mut provider,
         EPOCH,
@@ -419,7 +419,7 @@ fn stale_and_furnace_closes_leave_chest_state_unchanged() {
         EPOCH,
         Event::FurnaceState(idle_furnace_state(9)),
     );
-    commit(&mut provider, EPOCH, Event::ChestState(opened));
+    commit(&mut provider, EPOCH, Event::ChestState(opened.clone()));
 
     let fixture = view_fixture();
     let baseline = project_container(&fixture.view_of(&provider, EPOCH))
@@ -489,7 +489,7 @@ fn stale_and_furnace_closes_leave_chest_state_unchanged() {
 fn late_chest_state_refused_whole_leaves_projection_unchanged() {
     let mut provider = admitted_mirror(EPOCH);
     let current = chest_state(10, vec![(0, stack(ITEM_STONE, 5))]);
-    commit(&mut provider, EPOCH, Event::ChestState(current));
+    commit(&mut provider, EPOCH, Event::ChestState(current.clone()));
 
     let fixture = view_fixture();
     let baseline =
@@ -524,7 +524,7 @@ fn old_epoch_rejects_whole_projection_without_partial_output() {
     let fixture = view_fixture();
     let mut provider = admitted_mirror(EPOCH);
     let opened = chest_state(9, vec![(0, stack(ITEM_STONE, 5))]);
-    commit(&mut provider, EPOCH, Event::ChestState(opened));
+    commit(&mut provider, EPOCH, Event::ChestState(opened.clone()));
 
     let stale_epoch = AcceptedObservation::try_new(
         ObservationKey::try_new(
@@ -582,7 +582,11 @@ fn fresh_epoch_starts_empty_and_attributes_its_own_epoch() {
 
     let reopened = chest_state(9, vec![(3, stack(ITEM_COAL, 7))]);
     let reference = reopened.container();
-    commit(&mut fresh, fresh_epoch_value, Event::ChestState(reopened));
+    commit(
+        &mut fresh,
+        fresh_epoch_value,
+        Event::ChestState(reopened.clone()),
+    );
 
     let fixture = view_fixture();
     let records = project_container(&fixture.view_of(&fresh, fresh_epoch_value))
