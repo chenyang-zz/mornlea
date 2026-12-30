@@ -1,6 +1,5 @@
 use domain::blocks::{AIR, WATER_SOURCE, state_of};
 use domain::{Dimension, FiniteVec3};
-use storage::ItemStack;
 
 use crate::core::contracts::{
     BlockObservation, BlockWrite, DropBatch, DropSource, EnvironmentState, SystemRule,
@@ -37,7 +36,8 @@ pub(super) fn settle_leaf_decay(
         AIR
     };
     let pos = old.pos;
-    if crate::rules::harvest::leaf_sapling(env.seed, u32::from(dim.get()), pos) {
+    let stacks = crate::rules::harvest::leaf_drops(species, env.seed, u32::from(dim.get()), pos);
+    if !stacks.is_empty() {
         let Ok(clear) = BlockWrite::try_new(old, replacement) else {
             return LeafDecay::Deferred;
         };
@@ -54,11 +54,7 @@ pub(super) fn settle_leaf_decay(
                 pos.z() as f32 + 0.5,
             ])
             .expect("finite cell center"),
-            stacks: vec![ItemStack {
-                item: species.sapling_item(),
-                count: 1,
-                durability: 0,
-            }],
+            stacks,
             pickup_delay: env.tunables.drop_pickup_delay_ticks(),
         };
         return if ctx

@@ -1,3 +1,5 @@
+use std::collections::{HashMap, VecDeque};
+
 use domain::blocks::{AIR, BlockId, WoodSpecies, block_id, state_of};
 use domain::{BlockPos, Dimension};
 use engine::native::{
@@ -54,14 +56,64 @@ fn tree_replaceable(block: u16) -> bool {
     ) || id.is_flower()
 }
 
+fn tree_leaf_distances(records: &[TreeBlock]) -> Vec<u8> {
+    const MAX_LEAF_DISTANCE: u8 = 7;
+    const CARDINAL: [[i8; 3]; 6] = [
+        [1, 0, 0],
+        [-1, 0, 0],
+        [0, 1, 0],
+        [0, -1, 0],
+        [0, 0, 1],
+        [0, 0, -1],
+    ];
+    let mut index_by_offset = HashMap::with_capacity(records.len());
+    let mut distances = vec![MAX_LEAF_DISTANCE; records.len()];
+    let mut queue = VecDeque::new();
+    for (idx, record) in records.iter().enumerate() {
+        index_by_offset.insert(record.offset, idx);
+        if state_of(record.block).is_some_and(|state| state.block().is_log()) {
+            distances[idx] = 0;
+            queue.push_back(idx);
+        }
+    }
+    while let Some(idx) = queue.pop_front() {
+        let next = distances[idx] + 1;
+        if next >= MAX_LEAF_DISTANCE {
+            continue;
+        }
+        let [ox, oy, oz] = records[idx].offset;
+        for [dx, dy, dz] in CARDINAL {
+            let (Some(nx), Some(ny), Some(nz)) =
+                (ox.checked_add(dx), oy.checked_add(dy), oz.checked_add(dz))
+            else {
+                continue;
+            };
+            let Some(&nidx) = index_by_offset.get(&[nx, ny, nz]) else {
+                continue;
+            };
+            if distances[nidx] != MAX_LEAF_DISTANCE {
+                continue;
+            }
+            if state_of(records[nidx].block).is_some_and(|state| state.block().is_leaves()) {
+                distances[nidx] = next;
+                if next + 1 < MAX_LEAF_DISTANCE {
+                    queue.push_back(nidx);
+                }
+            }
+        }
+    }
+    distances
+}
+
 fn collect_tree_writes(
     view: &AuthorityReadView<'_>,
     dim: Dimension,
     pos: BlockPos,
     records: &[TreeBlock],
 ) -> Option<Vec<BlockWrite>> {
+    let distances = tree_leaf_distances(records);
     let mut writes = Vec::with_capacity(records.len());
-    for record in records {
+    for (idx, record) in records.iter().enumerate() {
         let (Some(x), Some(y), Some(z)) = (
             pos.x().checked_add(i32::from(record.offset[0])),
             pos.y().checked_add(i32::from(record.offset[1])),
@@ -77,7 +129,17 @@ fn collect_tree_writes(
         if target != pos && !tree_replaceable(existing.block) {
             return None;
         }
-        writes.push(BlockWrite::try_new(existing, record.block).ok()?);
+        let block = if let Some(state) = state_of(record.block)
+            && state.block().is_leaves()
+        {
+            state
+                .with_leaf_distance(distances[idx])
+                .expect("valid leaf distance")
+                .id()
+        } else {
+            record.block
+        };
+        writes.push(BlockWrite::try_new(existing, block).ok()?);
     }
     Some(writes)
 }

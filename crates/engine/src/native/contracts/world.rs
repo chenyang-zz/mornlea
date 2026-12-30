@@ -1,6 +1,8 @@
+mod leaves;
 mod lod;
 mod tree;
 
+pub use leaves::*;
 pub use lod::*;
 pub use tree::*;
 
@@ -303,7 +305,29 @@ impl WorldgenParams {
             underground,
             biomes,
             vegetation,
+            leaf_distances: None,
         };
+        Ok(self)
+    }
+
+    /// Configures per-species `1..=7` Manhattan leaf distance state IDs for Overworld trees.
+    pub fn with_leaf_distances(
+        mut self,
+        palette: LeafDistancePalette,
+    ) -> Result<Self, KernelError> {
+        let TerrainPreset::Overworld {
+            snow_layer,
+            lava,
+            underground,
+            vegetation,
+            leaf_distances,
+            ..
+        } = &mut self.preset
+        else {
+            return Err(KernelError::InvalidInput);
+        };
+        palette.validate(&self.materials, *snow_layer, *lava, underground, vegetation)?;
+        *leaf_distances = Some(palette);
         Ok(self)
     }
 

@@ -144,7 +144,7 @@ fn resolve_mine_inner(
                     }
                 }
             }
-            BlockDrop::LeavesSapling(species) => {
+            BlockDrop::Leaves(species) => {
                 if held.item == ITEM_SHEARS {
                     stacks.push(output_stack(species.leaves_item(), 1));
                 } else {
@@ -152,9 +152,12 @@ fn resolve_mine_inner(
                         .environment()
                         .ok_or(MiningResolveFailure::Trusted(RuleReject::StaleObservation))?
                         .seed;
-                    if harvest::leaf_sapling(seed, u32::from(basis.dimension.get()), observed.pos) {
-                        stacks.push(output_stack(species.sapling_item(), 1));
-                    }
+                    stacks.extend(harvest::leaf_drops(
+                        species,
+                        seed,
+                        u32::from(basis.dimension.get()),
+                        observed.pos,
+                    ));
                 }
             }
             BlockDrop::MelonSlices if harvestable && spec.drops_without_silk_touch => {

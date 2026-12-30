@@ -210,7 +210,7 @@ pub(crate) enum BlockDrop {
     GravelOrFlint,
     ShortGrassSeeds,
     FernOrSeeds,
-    LeavesSapling(WoodSpecies),
+    Leaves(WoodSpecies),
     MelonSlices,
     None,
 }
@@ -221,7 +221,7 @@ impl BlockDrop {
             Self::Standard(item) => Some(item),
             Self::GravelOrFlint => Some(ITEM_GRAVEL),
             Self::MelonSlices => Some(ITEM_MELON_SLICE),
-            Self::ShortGrassSeeds | Self::FernOrSeeds | Self::LeavesSapling(_) | Self::None => None,
+            Self::ShortGrassSeeds | Self::FernOrSeeds | Self::Leaves(_) | Self::None => None,
         }
     }
 }
@@ -237,7 +237,7 @@ pub(crate) fn block_drop(block: u16) -> BlockDrop {
         } else if id.is_planks() {
             BlockDrop::Standard(species.planks_item())
         } else if id.is_leaves() {
-            BlockDrop::LeavesSapling(species)
+            BlockDrop::Leaves(species)
         } else {
             BlockDrop::Standard(species.sapling_item())
         };

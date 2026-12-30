@@ -1,6 +1,6 @@
 use domain::blocks::{
     AIR, Axis, BlockId, BlockState, ChestType, DoorHalf, DoorHinge, HorizontalFacing, OAK_LOG,
-    STONE, state_of,
+    STONE, WoodSpecies, state_of,
 };
 use domain::items::{
     ITEM_CHEST, ITEM_COAL, ITEM_DOOR, ITEM_FURNACE, ITEM_IRON_INGOT, ITEM_LEAVES, ITEM_OAK_LOG,
@@ -764,8 +764,11 @@ fn leaves_persistent_placement_distance_cascade_and_random_tick_decay() {
     let leaf1 = BlockPos::new(9, 2, 8);
     let leaf2 = BlockPos::new(10, 2, 8);
     let leaf3 = BlockPos::new(11, 2, 8);
-    let seed = (1i64..200)
-        .find(|&s| harvest::leaf_sapling(s, 0, leaf1) && !harvest::leaf_sapling(s, 0, leaf2))
+    let seed = (1i64..2000)
+        .find(|&s| {
+            harvest::leaf_sapling(WoodSpecies::Oak, s, 0, leaf1)
+                && harvest::leaf_drops(WoodSpecies::Oak, s, 0, leaf2).is_empty()
+        })
         .expect("seed with one sapling hit and one miss");
     let tunables = tunables_with(1600, 200, 64);
 

@@ -33,7 +33,7 @@ pub(crate) fn probe_leaf_distance(
         ) else {
             continue;
         };
-        if !(-64..320).contains(&y) {
+        if !dim.facts().height().contains(y) {
             continue;
         }
         let Some(block) = view.block(dim, BlockPos::new(x, y, z)) else {

@@ -523,6 +523,7 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
         ("white_concrete", ITEM_WHITE_CONCRETE, 8),
         ("dragon_egg", ITEM_DRAGON_EGG, 1),
         ("pointed_dripstone", ITEM_POINTED_DRIPSTONE, 4),
+        ("apple", ITEM_APPLE, 4),
     ] {
         assert_eq!(
             parse_slash_command(&format!("/give {name} {count}")),
@@ -575,7 +576,7 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
         "/dimension minecraft:depths",
         "/dimension depths extra",
         "/give 0 1",
-        "/give 190 1",
+        "/give 191 1",
         "/give oak_sign 17",
         "/give lava_bucket 2",
         "/give nonexistent 1",

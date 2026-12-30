@@ -107,6 +107,7 @@ fn overworld_params(seed: i64, fluid_enabled: bool) -> WorldgenParams {
             underground: TEST_UNDERGROUND,
             biomes: TEST_BIOMES,
             vegetation: TEST_VEGETATION,
+            leaf_distances: None,
         },
         materials,
         perm: shuffled_perm(seed),

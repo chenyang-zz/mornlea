@@ -531,3 +531,8 @@ fn slot_switch_resets_and_delay_and_wear_follow_horizon() {
         MiningStepOutcome::Idle { destroy_delay: 0 }
     );
 }
+
+#[test]
+fn apple_composts_at_65_percent() {
+    assert_eq!(compost_chance_percent(crate::items::ITEM_APPLE), Some(65));
+}

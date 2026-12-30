@@ -174,9 +174,14 @@ const GRAVITY_ITEMS: [(&str, Icon); 5] = {
     ]
 };
 
+const LEAF_LOOT_ITEMS: [(&str, Icon); 1] = [("Apple", Icon::Flat(451))];
+
 const fn concat_items() -> [(&'static str, Icon); ITEM_ID_MAX as usize] {
     assert!(
-        BASE_ITEMS.len() + survival::SURVIVAL_ITEMS.len() + GRAVITY_ITEMS.len()
+        BASE_ITEMS.len()
+            + survival::SURVIVAL_ITEMS.len()
+            + GRAVITY_ITEMS.len()
+            + LEAF_LOOT_ITEMS.len()
             == ITEM_ID_MAX as usize
     );
     let mut out = [("", Icon::Flat(0)); ITEM_ID_MAX as usize];
@@ -194,6 +199,12 @@ const fn concat_items() -> [(&'static str, Icon); ITEM_ID_MAX as usize] {
     while k < GRAVITY_ITEMS.len() {
         out[BASE_ITEMS.len() + survival::SURVIVAL_ITEMS.len() + k] = GRAVITY_ITEMS[k];
         k += 1;
+    }
+    let mut m = 0;
+    while m < LEAF_LOOT_ITEMS.len() {
+        out[BASE_ITEMS.len() + survival::SURVIVAL_ITEMS.len() + GRAVITY_ITEMS.len() + m] =
+            LEAF_LOOT_ITEMS[m];
+        m += 1;
     }
     out
 }

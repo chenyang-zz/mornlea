@@ -383,6 +383,7 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
                     if is_door_lower(cur_block) {
                         self.settle_door_upper_torches(dim, pos);
                     }
+                    self.settle_leaf(dim, pos);
                     self.settle_leaves_neighbors(dim, pos);
                     self.settle_arch_cell_and_neighbors(dim, pos, cur_block);
                     self.settle_dripstone_cell_and_neighbors(dim, pos);

@@ -1067,3 +1067,143 @@ fn flat_preset_generates_classic_stack_plains_and_no_water() {
         );
     }
 }
+
+#[test]
+fn overworld_trees_emit_non_persistent_leaves_with_distances_one_to_six() {
+    use domain::blocks::{BlockId, WoodSpecies, block_id, state_of};
+
+    let p = worldgen_params(42, WorldPreset::Default, Dimension::OVERWORLD, true).unwrap();
+    let target_biomes = [
+        BiomeId::FOREST,
+        BiomeId::BIRCH_FOREST,
+        BiomeId::TAIGA,
+        BiomeId::SWAMP,
+        BiomeId::JUNGLE,
+        BiomeId::SAVANNA,
+    ];
+    let mut chunks = Vec::new();
+    for biome in target_biomes {
+        let mut found = 0usize;
+        'scan: for cz in (-90..=90).step_by(3) {
+            for cx in (-90..=90).step_by(3) {
+                let wx = cx * 16 + 8;
+                let wz = cz * 16 + 8;
+                let mut h_out = [ProbeValue::default(); 1];
+                NativeWorldProbe
+                    .probe(&p, &[ProbeQuery::Height { x: wx, z: wz }], &mut h_out)
+                    .unwrap();
+                let ProbeValue::Height(h) = h_out[0] else {
+                    continue;
+                };
+                let mut b_out = [ProbeValue::default(); 1];
+                NativeWorldProbe
+                    .probe(
+                        &p,
+                        &[ProbeQuery::Biome {
+                            position: [wx, h, wz],
+                        }],
+                        &mut b_out,
+                    )
+                    .unwrap();
+                if b_out[0] == ProbeValue::Biome(biome.get()) {
+                    chunks.push([cx, cz]);
+                    found += 1;
+                    if found == 2 {
+                        break 'scan;
+                    }
+                }
+            }
+        }
+        assert!(found > 0, "failed to locate chunk for {biome:?}");
+    }
+
+    let mut dist_one = [0usize; 5];
+    let mut outer = [0usize; 5];
+    let mut max_dist_seen = 0u8;
+    let mut checked_dist_one_adj = 0usize;
+
+    for at in chunks {
+        let blocks = chunk(&p, at);
+        let base_x = at[0] * 16;
+        let base_z = at[1] * 16;
+        for lz in 0..16 {
+            for lx in 0..16 {
+                let wx = base_x + lx;
+                let wz = base_z + lz;
+                let mut h_out = [ProbeValue::default(); 1];
+                NativeWorldProbe
+                    .probe(&p, &[ProbeQuery::Height { x: wx, z: wz }], &mut h_out)
+                    .unwrap();
+                let ProbeValue::Height(h) = h_out[0] else {
+                    continue;
+                };
+                let y_lo = (h + 1).max(MIN_Y + 1);
+                let y_hi = (h + 16).min(MAX_Y - 1);
+                for y in y_lo..=y_hi {
+                    let b = blocks[((y - MIN_Y) as usize) * 256 + (lz * 16 + lx) as usize];
+                    let Some(state) = state_of(b) else {
+                        continue;
+                    };
+                    let Some(species) = WoodSpecies::from_leaves_block(state.block()) else {
+                        continue;
+                    };
+                    let distance = state.leaf_distance().expect("leaf state has distance");
+                    assert_eq!(
+                        state.persistent(),
+                        Some(false),
+                        "worldgen leaf at ({wx},{y},{wz}) must not be persistent"
+                    );
+                    assert!(
+                        (1..=6).contains(&distance),
+                        "worldgen leaf at ({wx},{y},{wz}) had invalid distance {distance}"
+                    );
+                    max_dist_seen = max_dist_seen.max(distance);
+
+                    let slot = species as usize;
+                    if distance == 1 {
+                        dist_one[slot] += 1;
+                        let neighbors = [
+                            [wx - 1, y, wz],
+                            [wx + 1, y, wz],
+                            [wx, y - 1, wz],
+                            [wx, y + 1, wz],
+                            [wx, y, wz - 1],
+                            [wx, y, wz + 1],
+                        ]
+                        .map(|position| ProbeQuery::Base { position });
+                        let mut out = [ProbeValue::default(); 6];
+                        NativeWorldProbe.probe(&p, &neighbors, &mut out).unwrap();
+                        let adj_log = out.iter().any(|v| match *v {
+                            ProbeValue::Block(nb) => block_id(nb).is_some_and(BlockId::is_log),
+                            _ => false,
+                        });
+                        assert!(
+                            adj_log,
+                            "distance-1 leaf at ({wx},{y},{wz}) has no 6-adjacent log"
+                        );
+                        checked_dist_one_adj += 1;
+                    } else {
+                        outer[slot] += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    for species in WoodSpecies::ALL {
+        let slot = species as usize;
+        assert!(
+            dist_one[slot] > 0,
+            "{species:?} missing distance-1 leaves in Overworld chunks"
+        );
+        assert!(
+            outer[slot] > 0,
+            "{species:?} missing outer (distance >= 2) leaves in Overworld chunks"
+        );
+    }
+    assert!(checked_dist_one_adj > 0);
+    assert!(
+        max_dist_seen >= 4,
+        "expected outer distances >= 4, got {max_dist_seen}"
+    );
+}

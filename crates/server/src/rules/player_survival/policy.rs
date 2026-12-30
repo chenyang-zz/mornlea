@@ -1,5 +1,5 @@
 use domain::items::{
-    ITEM_BREAD, ITEM_CARROT, ITEM_COOKED_BEEF, ITEM_MELON_SLICE, ITEM_POISONOUS_POTATO,
+    ITEM_APPLE, ITEM_BREAD, ITEM_CARROT, ITEM_COOKED_BEEF, ITEM_MELON_SLICE, ITEM_POISONOUS_POTATO,
     ITEM_POTATO, ITEM_RAW_BEEF, ITEM_ROTTEN_FLESH,
 };
 use domain::survival::{
@@ -163,6 +163,7 @@ pub fn food_properties(item: u16) -> Option<FoodProperties> {
         ITEM_RAW_BEEF => (3, 1.8),
         ITEM_COOKED_BEEF => (8, 12.8),
         ITEM_MELON_SLICE => (2, 1.2),
+        ITEM_APPLE => (4, 2.4),
         _ => return None,
     };
     Some(FoodProperties {
@@ -341,6 +342,14 @@ mod tests {
     #[test]
     fn movement_exhaustion_and_rotten_flesh_match_horizon() {
         assert_eq!(food_properties(ITEM_ROTTEN_FLESH).unwrap().saturation, 0.8);
+        assert_eq!(
+            food_properties(ITEM_APPLE),
+            Some(FoodProperties {
+                nutrition: 4,
+                saturation: 2.4,
+                can_always_eat: false,
+            })
+        );
         assert_eq!(
             movement_exhaustion(MovementExhaustionInput {
                 pre_pos: [0.0; 3],

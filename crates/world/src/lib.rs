@@ -7,19 +7,19 @@
 
 use domain::blocks::{
     ACACIA_LEAVES, ACACIA_LOG, AIR, ALLIUM, AZURE_BLUET, BEDROCK, BIRCH_LEAVES, BIRCH_LOG,
-    BLUE_ORCHID, BROWN_MUSHROOM, BlockId, CACTUS, CLAY, COAL_ORE, COPPER_ORE, CORNFLOWER,
-    DANDELION, DEEPSLATE, DEEPSLATE_COAL_ORE, DEEPSLATE_COPPER_ORE, DEEPSLATE_DIAMOND_ORE,
-    DEEPSLATE_GOLD_ORE, DEEPSLATE_IRON_ORE, DEEPSLATE_LAPIS_ORE, DEEPSLATE_REDSTONE_ORE,
-    DIAMOND_ORE, DIRT, FERN, GOLD_ORE, GRASS, GRAVEL, IRON_ORE, JUNGLE_LEAVES, JUNGLE_LOG,
-    LAPIS_ORE, LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_SOURCE, LEAVES, LILY_OF_THE_VALLEY, MELON,
-    OAK_LOG, OXEYE_DAISY, POPPY, PUMPKIN, RED_MUSHROOM, REDSTONE_ORE, SAND, SANDSTONE, SHORT_GRASS,
-    SNOW_BLOCK, SNOW_LAYER_1, SPRUCE_LEAVES, SPRUCE_LOG, STONE, SUGAR_CANE, TALL_GRASS_LOWER,
-    TALL_GRASS_UPPER, WATER_SOURCE, block_id, state_of,
+    BLUE_ORCHID, BROWN_MUSHROOM, BlockId, BlockState, CACTUS, CLAY, COAL_ORE, COPPER_ORE,
+    CORNFLOWER, DANDELION, DEEPSLATE, DEEPSLATE_COAL_ORE, DEEPSLATE_COPPER_ORE,
+    DEEPSLATE_DIAMOND_ORE, DEEPSLATE_GOLD_ORE, DEEPSLATE_IRON_ORE, DEEPSLATE_LAPIS_ORE,
+    DEEPSLATE_REDSTONE_ORE, DIAMOND_ORE, DIRT, FERN, GOLD_ORE, GRASS, GRAVEL, IRON_ORE,
+    JUNGLE_LEAVES, JUNGLE_LOG, LAPIS_ORE, LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_SOURCE, LEAVES,
+    LILY_OF_THE_VALLEY, MELON, OAK_LOG, OXEYE_DAISY, POPPY, PUMPKIN, RED_MUSHROOM, REDSTONE_ORE,
+    SAND, SANDSTONE, SHORT_GRASS, SNOW_BLOCK, SNOW_LAYER_1, SPRUCE_LEAVES, SPRUCE_LOG, STONE,
+    SUGAR_CANE, TALL_GRASS_LOWER, TALL_GRASS_UPPER, WATER_SOURCE, WoodSpecies, block_id, state_of,
 };
 use domain::{BiomeId, Dimension, WorldPreset};
 use engine::native::contracts::{
-    CollisionBox, KernelError, Materials, OverworldBiomes, OverworldUnderground,
-    OverworldVegetation, WorldgenParams,
+    CollisionBox, KernelError, LeafDistancePalette, Materials, OverworldBiomes,
+    OverworldUnderground, OverworldVegetation, WorldgenParams,
 };
 use engine::native::worldgen::seeded_params;
 
@@ -178,7 +178,23 @@ pub fn worldgen_params(
                 pumpkin: PUMPKIN,
                 melon: MELON,
             };
-            params.with_overworld(SNOW_LAYER_1, lava, underground, biomes, vegetation)
+            let leaf_ids = |species: WoodSpecies| -> [u16; 7] {
+                std::array::from_fn(|index| {
+                    BlockState::wood_leaves(species, (index + 1) as u8, false)
+                        .expect("valid leaf distance")
+                        .id()
+                })
+            };
+            let leaf_distances = LeafDistancePalette {
+                oak: leaf_ids(WoodSpecies::Oak),
+                birch: leaf_ids(WoodSpecies::Birch),
+                spruce: leaf_ids(WoodSpecies::Spruce),
+                jungle: leaf_ids(WoodSpecies::Jungle),
+                acacia: leaf_ids(WoodSpecies::Acacia),
+            };
+            params
+                .with_overworld(SNOW_LAYER_1, lava, underground, biomes, vegetation)?
+                .with_leaf_distances(leaf_distances)
         }
         Dimension::DEPTHS => Ok(params.with_depths(BiomeId::DEPTHS.get())),
         _ => Ok(params),

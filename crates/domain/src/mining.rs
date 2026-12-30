@@ -195,7 +195,8 @@ pub const fn compost_chance_percent(item: u16) -> Option<u8> {
         | ITEM_CORNFLOWER
         | ITEM_LILY_OF_THE_VALLEY
         | ITEM_BROWN_MUSHROOM
-        | ITEM_RED_MUSHROOM => Some(65),
+        | ITEM_RED_MUSHROOM
+        | ITEM_APPLE => Some(65),
         ITEM_BREAD => Some(85),
         _ => None,
     }
