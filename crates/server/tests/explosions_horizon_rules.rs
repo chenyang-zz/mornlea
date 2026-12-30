@@ -6,7 +6,7 @@ use domain::blocks::{
 use domain::items::{
     ITEM_BED, ITEM_DIAMOND, ITEM_DIRT, ITEM_FLINT_AND_STEEL, ITEM_GOLD_INGOT, ITEM_GUNPOWDER,
     ITEM_IRON_BOOTS, ITEM_IRON_CHESTPLATE, ITEM_IRON_HELMET, ITEM_IRON_INGOT, ITEM_IRON_LEGGINGS,
-    ITEM_RED_SAND, ITEM_SAND, ITEM_TNT,
+    ITEM_IRON_SWORD, ITEM_RED_SAND, ITEM_SAND, ITEM_TNT,
 };
 use domain::{
     BlockPos, ChatIntent, ChunkPos, Command, CommandText, ContainerKind, Dimension, Event,
@@ -17,9 +17,9 @@ use domain::{
 use protocol::{LoginStart, PlayIntent, admit_login};
 use server::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, ChunkKey,
-    CombatRuntime, DropBatch, DropSource, EnvironmentState, HostileAux, InventoryRecord,
-    PrimedTntRecord, RuleCall, RuleEffect, RulePhase, RuleTunables, ServerLimits, SessionKey,
-    SystemRule, TickBudget, TransportKind,
+    CombatRuntime, ContainerSlots, DropBatch, DropSource, EnvironmentState, HostileAux,
+    InventoryRecord, PrimedTntRecord, RuleCall, RuleEffect, RulePhase, RuleTunables, ServerLimits,
+    SessionKey, SystemRule, TickBudget, TransportKind,
 };
 use server::core::world::ReadyChunk;
 use server::rules::explosions::{
@@ -824,6 +824,12 @@ fn flint_and_steel_and_fire_prime_80_tick_tnt_with_physics_and_wire_events() {
         if let Some(t) = state.resident_primed_tnts().first()
             && t.on_ground
         {
+            let vy = t.velocity.get()[1];
+            assert_eq!(vy, 0.0, "grounded TNT must stay settled on solid floor");
+            assert!(
+                !vy.is_sign_negative(),
+                "grounded TNT vertical velocity must be +0.0, got {vy:?}"
+            );
             saw_on_ground = true;
         }
     }
@@ -1527,4 +1533,227 @@ fn tnt_crafting_and_slash_give_commands() {
         );
         assert_eq!(after_inv.crafting, [ItemStack::default(); 9]);
     }
+}
+
+#[test]
+fn explosion_preserves_container_contents_when_chunk_drops_reach_capacity() {
+    let key = ChunkKey {
+        dimension: DIM,
+        pos: ChunkPos::new(0, 0),
+    };
+    let chest_a = BlockPos::new(7, 65, 8);
+    let chest_b = BlockPos::new(9, 65, 8);
+    let chest_state = BlockState::chest(HorizontalFacing::North, ChestType::Single).id();
+
+    let mut cells = flat_floor_cells(64, STONE);
+    cells.push((chest_a, chest_state));
+    cells.push((chest_b, chest_state));
+    let mut chunk = make_chunk(&cells);
+    chunk.chests[0] = ChestSlot {
+        generation: 1,
+        active: true,
+        block_index: chunk_block_index(chest_a),
+        items: std::array::from_fn(|i| {
+            if i < 20 {
+                ItemStack {
+                    item: ITEM_IRON_SWORD,
+                    count: 1,
+                    durability: (i + 1) as u16,
+                }
+            } else {
+                ItemStack::default()
+            }
+        }),
+    };
+    chunk.chests[1] = ChestSlot {
+        generation: 1,
+        active: true,
+        block_index: chunk_block_index(chest_b),
+        items: std::array::from_fn(|i| {
+            if i < 20 {
+                ItemStack {
+                    item: ITEM_IRON_SWORD,
+                    count: 1,
+                    durability: (i + 21) as u16,
+                }
+            } else {
+                ItemStack::default()
+            }
+        }),
+    };
+
+    let mut state = authority(170);
+    let mut ctx = TickContext::harness_full(&mut state);
+    ctx.stage(RuleEffect::Environment(env(
+        170,
+        0,
+        6000,
+        SurvivalDifficulty::Normal,
+    )))
+    .unwrap();
+    ctx.preload_ready_chunk(ReadyChunk::try_new(key, 1, 1, chunk).unwrap());
+
+    explode(
+        &mut ctx,
+        ExplosionSpec {
+            dimension: DIM,
+            center: [8.5, 65.5, 8.5],
+            radius: 4.0,
+            interaction: BlockInteraction::DestroyWithDecay,
+            fire: false,
+            source: ExplosionSource::PrimedTnt {
+                id: PrimedTntId::try_new(17).unwrap(),
+                owner: None,
+            },
+        },
+    )
+    .unwrap();
+
+    let view = ctx.read();
+    let mut conserved: Vec<u16> = view
+        .drops(key)
+        .iter()
+        .filter(|d| d.stack.item == ITEM_IRON_SWORD)
+        .map(|d| d.stack.durability)
+        .collect();
+    let mut intact_chests = 0usize;
+    for pos in [chest_a, chest_b] {
+        let block_is_chest = block_id(view.block(DIM, pos).unwrap()) == Some(BlockId::Chest);
+        let container = view.container_at(DIM, pos, ContainerKind::Chest);
+        assert_eq!(
+            block_is_chest,
+            container.is_some(),
+            "chest block and container slot at {pos:?} must stay synchronized"
+        );
+        if let Some(record) = container {
+            intact_chests += 1;
+            let ContainerSlots::Chest(items) = record.slots else {
+                panic!("expected chest slots");
+            };
+            conserved.extend(
+                items
+                    .iter()
+                    .filter(|stack| stack.item == ITEM_IRON_SWORD && stack.count > 0)
+                    .map(|stack| stack.durability),
+            );
+        }
+    }
+    conserved.sort_unstable();
+    let expected: Vec<u16> = (1..=40).collect();
+    assert_eq!(
+        intact_chests, 1,
+        "one chest spills into 20 slots and the overflowing second chest must stay intact"
+    );
+    assert_eq!(
+        conserved, expected,
+        "all 40 stored swords must be conserved across drops and intact containers"
+    );
+
+    let mut sat_cells = flat_floor_cells(64, STONE);
+    let sat_chest = BlockPos::new(11, 65, 12);
+    let sat_dirt = BlockPos::new(13, 65, 12);
+    sat_cells.push((sat_chest, chest_state));
+    sat_cells.push((sat_dirt, DIRT));
+    let mut sat_chunk = make_chunk(&sat_cells);
+    sat_chunk.chests[0] = ChestSlot {
+        generation: 1,
+        active: true,
+        block_index: chunk_block_index(sat_chest),
+        items: {
+            let mut items = [ItemStack::default(); 27];
+            items[0] = ItemStack {
+                item: ITEM_DIAMOND,
+                count: 5,
+                durability: 0,
+            };
+            items[1] = ItemStack {
+                item: ITEM_GOLD_INGOT,
+                count: 3,
+                durability: 0,
+            };
+            items
+        },
+    };
+    let mut sat_state = authority(171);
+    let mut sat_ctx = TickContext::harness_full(&mut sat_state);
+    sat_ctx
+        .stage(RuleEffect::Environment(env(
+            171,
+            0,
+            6000,
+            SurvivalDifficulty::Normal,
+        )))
+        .unwrap();
+    sat_ctx.preload_ready_chunk(ReadyChunk::try_new(key, 1, 1, sat_chunk).unwrap());
+    let far_pos = BlockPos::new(0, 65, 0);
+    let far_origin = FiniteVec3::try_new([0.5, 65.5, 0.5]).unwrap();
+    for slot_idx in 0..32u16 {
+        let batch = DropBatch::try_new(
+            DropSource::System {
+                rule: SystemRule::Support,
+                tick: 0,
+                target: far_pos,
+            },
+            DIM,
+            far_origin,
+            vec![ItemStack {
+                item: ITEM_IRON_SWORD,
+                count: 1,
+                durability: slot_idx + 1,
+            }],
+            0,
+        )
+        .unwrap();
+        sat_ctx.stage(RuleEffect::Drops(batch)).unwrap();
+    }
+
+    explode(
+        &mut sat_ctx,
+        ExplosionSpec {
+            dimension: DIM,
+            center: [12.5, 65.5, 12.5],
+            radius: 3.0,
+            interaction: BlockInteraction::DestroyWithDecay,
+            fire: false,
+            source: ExplosionSource::PrimedTnt {
+                id: PrimedTntId::try_new(18).unwrap(),
+                owner: None,
+            },
+        },
+    )
+    .unwrap();
+
+    let sat_view = sat_ctx.read();
+    assert_eq!(
+        sat_view.block(DIM, sat_dirt),
+        Some(AIR),
+        "ordinary dirt still breaks even when chunk drop slots are saturated"
+    );
+    assert_eq!(
+        sat_view.block(DIM, sat_chest),
+        Some(chest_state),
+        "stocked chest must remain intact when chunk drop slots are saturated"
+    );
+    let preserved = sat_view
+        .container_at(DIM, sat_chest, ContainerKind::Chest)
+        .expect("stocked chest container record must stay active");
+    let ContainerSlots::Chest(items) = preserved.slots else {
+        panic!("expected chest slots");
+    };
+    assert_eq!(
+        items[0],
+        ItemStack {
+            item: ITEM_DIAMOND,
+            count: 5,
+            durability: 0,
+        }
+    );
+    assert_eq!(
+        items[1],
+        ItemStack {
+            item: ITEM_GOLD_INGOT,
+            count: 3,
+            durability: 0,
+        }
+    );
 }
