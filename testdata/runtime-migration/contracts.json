@@ -1257,7 +1257,7 @@
         },
         {
           "path": "crates/engine/src/native/contracts/world.rs",
-          "sha256": "sha256:fd1c7d2d78b066b860cabb7899faec814c047c8188aa0e34b8a76b9be3f23c32"
+          "sha256": "sha256:b3b74127edbe6ea902902150d358d7cd23c35824fb4eefe1bda9d1dbdaa4236b"
         },
         {
           "path": "crates/engine/src/native/lod.rs",
@@ -1269,7 +1269,7 @@
         },
         {
           "path": "crates/engine/src/worldgen.rs",
-          "sha256": "sha256:ce366799ab75add4d34141c8c9553196787dad7e515a7645266069917c29654e"
+          "sha256": "sha256:676db90830eb394f8703543edf15d521d09c1f6c2ae34d5707c05c1502dcaab6"
         },
         {
           "path": "crates/engine/src/worldgen/noise.rs",
@@ -1452,7 +1452,7 @@
         },
         {
           "path": "crates/engine/src/native/contracts/world.rs",
-          "sha256": "sha256:fd1c7d2d78b066b860cabb7899faec814c047c8188aa0e34b8a76b9be3f23c32"
+          "sha256": "sha256:b3b74127edbe6ea902902150d358d7cd23c35824fb4eefe1bda9d1dbdaa4236b"
         },
         {
           "path": "crates/engine/src/native/mod.rs",
@@ -1464,7 +1464,7 @@
         },
         {
           "path": "crates/engine/src/worldgen.rs",
-          "sha256": "sha256:ce366799ab75add4d34141c8c9553196787dad7e515a7645266069917c29654e"
+          "sha256": "sha256:676db90830eb394f8703543edf15d521d09c1f6c2ae34d5707c05c1502dcaab6"
         },
         {
           "path": "crates/engine/src/worldgen/probe.rs",
@@ -1476,7 +1476,7 @@
         },
         {
           "path": "crates/engine/src/worldgen/trees.rs",
-          "sha256": "sha256:e3a51087b7f5f29e4fdb3a16e19891dd5c03e079645a4588dfb9415af1917ebb"
+          "sha256": "sha256:fb56f42e74cb3d9e2e1d52bb49b24b482f4178d502318e920eeb420c75ade41a"
         },
         {
           "path": "crates/engine/tests/numerical_migration.rs",
@@ -1535,7 +1535,7 @@
         },
         {
           "path": "crates/engine/src/native/contracts/world.rs",
-          "sha256": "sha256:fd1c7d2d78b066b860cabb7899faec814c047c8188aa0e34b8a76b9be3f23c32"
+          "sha256": "sha256:b3b74127edbe6ea902902150d358d7cd23c35824fb4eefe1bda9d1dbdaa4236b"
         },
         {
           "path": "crates/engine/src/native/mod.rs",
@@ -1547,7 +1547,7 @@
         },
         {
           "path": "crates/engine/src/worldgen.rs",
-          "sha256": "sha256:ce366799ab75add4d34141c8c9553196787dad7e515a7645266069917c29654e"
+          "sha256": "sha256:676db90830eb394f8703543edf15d521d09c1f6c2ae34d5707c05c1502dcaab6"
         },
         {
           "path": "crates/engine/src/worldgen/noise.rs",
@@ -1563,7 +1563,7 @@
         },
         {
           "path": "crates/engine/src/worldgen/trees.rs",
-          "sha256": "sha256:e3a51087b7f5f29e4fdb3a16e19891dd5c03e079645a4588dfb9415af1917ebb"
+          "sha256": "sha256:fb56f42e74cb3d9e2e1d52bb49b24b482f4178d502318e920eeb420c75ade41a"
         },
         {
           "path": "crates/engine/tests/numerical_migration.rs",
@@ -1622,7 +1622,7 @@
         },
         {
           "path": "crates/engine/src/native/contracts/world.rs",
-          "sha256": "sha256:fd1c7d2d78b066b860cabb7899faec814c047c8188aa0e34b8a76b9be3f23c32"
+          "sha256": "sha256:b3b74127edbe6ea902902150d358d7cd23c35824fb4eefe1bda9d1dbdaa4236b"
         },
         {
           "path": "crates/engine/src/native/mod.rs",
@@ -1634,7 +1634,7 @@
         },
         {
           "path": "crates/engine/src/worldgen.rs",
-          "sha256": "sha256:ce366799ab75add4d34141c8c9553196787dad7e515a7645266069917c29654e"
+          "sha256": "sha256:676db90830eb394f8703543edf15d521d09c1f6c2ae34d5707c05c1502dcaab6"
         },
         {
           "path": "crates/engine/src/worldgen/noise.rs",
@@ -1650,7 +1650,7 @@
         },
         {
           "path": "crates/engine/src/worldgen/trees.rs",
-          "sha256": "sha256:e3a51087b7f5f29e4fdb3a16e19891dd5c03e079645a4588dfb9415af1917ebb"
+          "sha256": "sha256:fb56f42e74cb3d9e2e1d52bb49b24b482f4178d502318e920eeb420c75ade41a"
         },
         {
           "path": "crates/engine/tests/numerical_migration.rs",

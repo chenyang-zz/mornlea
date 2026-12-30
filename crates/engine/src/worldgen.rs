@@ -10,7 +10,9 @@ pub(crate) mod spawn;
 mod terrain;
 mod trees;
 mod vegetation;
-use crate::native::contracts::world::{OverworldBiomes, OverworldUnderground, OverworldVegetation};
+use crate::native::contracts::world::{
+    LeafDistancePalette, OverworldBiomes, OverworldUnderground, OverworldVegetation,
+};
 use trees::*;
 mod tree_blocks;
 pub(crate) use tree_blocks::*;
@@ -141,6 +143,7 @@ pub(crate) enum TerrainPreset {
         underground: OverworldUnderground,
         biomes: OverworldBiomes,
         vegetation: OverworldVegetation,
+        leaf_distances: Option<LeafDistancePalette>,
     },
     Depths {
         biome: u8,

@@ -1,8 +1,11 @@
+mod distances;
 mod shapes;
 pub(super) use shapes::*;
 
 use super::biomes::{CoreBiome, TreeArchetype};
 use super::*;
+use crate::native::contracts::world::LeafDistancePalette;
+use distances::{LeafDistanceGrid, archetype_species};
 
 impl WorldgenParams {
     pub(super) fn is_tree_log(&self, block: u16) -> bool {
@@ -15,12 +18,26 @@ impl WorldgenParams {
         }
     }
 
+    fn leaf_distances(&self) -> Option<LeafDistancePalette> {
+        match self.preset {
+            TerrainPreset::Overworld { leaf_distances, .. } => leaf_distances,
+            _ => None,
+        }
+    }
+
     pub(super) fn is_tree_leaves(&self, block: u16) -> bool {
         if block == self.materials.leaves {
             return true;
         }
         match self.preset {
-            TerrainPreset::Overworld { vegetation, .. } => vegetation.is_leaves(block),
+            TerrainPreset::Overworld {
+                vegetation,
+                leaf_distances,
+                ..
+            } => {
+                vegetation.is_leaves(block)
+                    || leaf_distances.is_some_and(|palette| palette.contains_leaf(block))
+            }
             _ => false,
         }
     }
@@ -178,6 +195,7 @@ impl WorldgenParams {
         let mut top = WORLD_MIN_Y - 1;
         let air = self.materials.air;
         let mut found = air;
+        let leaf_distances = self.leaf_distances();
         for cell_z in self.oak_cells(z, 1) {
             for cell_x in self.oak_cells(x, 1) {
                 let Some(tree) = self.tree_for_cell(cell_x, cell_z) else {
@@ -189,7 +207,20 @@ impl WorldgenParams {
                         return (block, y);
                     }
                     if found == air {
-                        found = block;
+                        found = match leaf_distances {
+                            Some(palette) => {
+                                let grid = LeafDistanceGrid::from_tree(&tree, air);
+                                let cell = grid.cell(
+                                    x.wrapping_sub(tree.oak.root_x),
+                                    y.wrapping_sub(tree.oak.root_y),
+                                    z.wrapping_sub(tree.oak.root_z),
+                                );
+                                let leaf_ids =
+                                    palette.for_species(archetype_species(tree.archetype));
+                                LeafDistanceGrid::block_for_cell(cell, tree.wood.log, leaf_ids, air)
+                            }
+                            None => block,
+                        };
                     }
                 }
                 if self.is_overworld() {
@@ -219,6 +250,7 @@ impl WorldgenParams {
         let radius = self.crown_radius();
         let base_x = chunk_x.wrapping_shl(SECTION_SHIFT);
         let base_z = chunk_z.wrapping_shl(SECTION_SHIFT);
+        let leaf_distances = self.leaf_distances();
         for cell_z in self.oak_cells(base_z, SECTION_SIZE) {
             for cell_x in self.oak_cells(base_x, SECTION_SIZE) {
                 let Some(tree) = self.tree_for_cell(cell_x, cell_z) else {
@@ -228,16 +260,33 @@ impl WorldgenParams {
                     let local = root.wrapping_sub(base);
                     (local - radius).max(0)..=(local + radius).min(SECTION_SIZE - 1)
                 };
+                let lz_range = span(tree.oak.root_z, base_z);
+                let lx_range = span(tree.oak.root_x, base_x);
+                if lz_range.is_empty() || lx_range.is_empty() {
+                    continue;
+                }
+                let distance_grid = leaf_distances.map(|palette| {
+                    (
+                        LeafDistanceGrid::from_tree(&tree, air),
+                        *palette.for_species(archetype_species(tree.archetype)),
+                    )
+                });
                 for y in tree.oak.root_y..=tree.oak.root_y + tree.oak.height + 1 {
-                    for lz in span(tree.oak.root_z, base_z) {
-                        for lx in span(tree.oak.root_x, base_x) {
-                            let block = tree_block_at(
-                                &tree,
-                                air,
-                                base_x.wrapping_add(lx),
-                                y,
-                                base_z.wrapping_add(lz),
-                            );
+                    let dy = y.wrapping_sub(tree.oak.root_y);
+                    for lz in lz_range.clone() {
+                        let wz = base_z.wrapping_add(lz);
+                        let dz = wz.wrapping_sub(tree.oak.root_z);
+                        for lx in lx_range.clone() {
+                            let wx = base_x.wrapping_add(lx);
+                            let block = match &distance_grid {
+                                Some((grid, leaf_ids)) => LeafDistanceGrid::block_for_cell(
+                                    grid.cell(wx.wrapping_sub(tree.oak.root_x), dy, dz),
+                                    tree.wood.log,
+                                    leaf_ids,
+                                    air,
+                                ),
+                                None => tree_block_at(&tree, air, wx, y, wz),
+                            };
                             if block == air {
                                 continue;
                             }
