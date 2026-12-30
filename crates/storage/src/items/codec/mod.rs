@@ -87,13 +87,7 @@ pub(crate) fn stack_encoded_len(stack: &ItemStack) -> StorageResult<usize> {
     let Some(components) = stack.components.as_deref().filter(|data| !data.is_empty()) else {
         return Ok(STACK_FIXED_BYTES);
     };
-    let comp_len = components_encoded_len(components, 0)?;
-    if comp_len > MAX_STACK_COMPONENTS_BYTES {
-        return Err(corrupt(
-            "item stack components",
-            format!("{comp_len} exceeds limit {MAX_STACK_COMPONENTS_BYTES}"),
-        ));
-    }
+    let comp_len = measure_components(components, 0, MAX_STACK_COMPONENTS_BYTES)?;
     STACK_FIXED_BYTES
         .checked_add(comp_len)
         .ok_or_else(|| corrupt("item stack length", "overflow"))
@@ -107,13 +101,152 @@ pub(crate) fn append_stack_writer(dst: &mut ByteWriter, stack: &ItemStack) {
     write_stack_with(dst, stack);
 }
 
-fn components_encoded_len(components: &ItemComponents, depth: u8) -> StorageResult<usize> {
+fn add_checked(total: &mut usize, delta: usize, limit: usize) -> StorageResult<()> {
+    let next = total
+        .checked_add(delta)
+        .ok_or_else(|| corrupt("item stack components", "overflow"))?;
+    if next > limit {
+        return Err(corrupt(
+            "item stack components",
+            format!("{next} exceeds limit {limit}"),
+        ));
+    }
+    *total = next;
+    Ok(())
+}
+
+fn add_tlv(total: &mut usize, payload: usize, limit: usize) -> StorageResult<()> {
+    u16::try_from(payload)
+        .map_err(|_| corrupt("item stack components", "TLV payload exceeds u16"))?;
+    let tlv = 3usize
+        .checked_add(payload)
+        .ok_or_else(|| corrupt("item stack components", "overflow"))?;
+    add_checked(total, tlv, limit)
+}
+
+fn measure_levels(
+    levels: &std::collections::BTreeMap<ResourceId, u8>,
+    limit: usize,
+) -> StorageResult<usize> {
+    let mut len = 1usize;
+    for id in levels.keys() {
+        add_checked(&mut len, 2usize.saturating_add(id.as_str().len()), limit)?;
+    }
+    Ok(len)
+}
+
+fn measure_potion(potion: &PotionContents, limit: usize) -> StorageResult<usize> {
+    let mut len = 2usize;
+    if let Some(id) = &potion.potion {
+        add_checked(&mut len, 1usize.saturating_add(id.as_str().len()), limit)?;
+    }
+    if potion.custom_color.is_some() {
+        add_checked(&mut len, 4, limit)?;
+    }
+    if let Some(name) = &potion.custom_name {
+        add_checked(&mut len, 1usize.saturating_add(name.as_str().len()), limit)?;
+    }
+    for effect in &potion.custom_effects {
+        add_checked(
+            &mut len,
+            7usize.saturating_add(effect.effect.as_str().len()),
+            limit,
+        )?;
+    }
+    Ok(len)
+}
+
+fn measure_custom(
+    custom: &std::collections::BTreeMap<ResourceId, ComponentValue>,
+    limit: usize,
+) -> StorageResult<usize> {
+    let mut len = 1usize;
+    for (key, value) in custom {
+        let value_len = match value {
+            ComponentValue::Bool(_) => 1,
+            ComponentValue::Int(_) => 8,
+            ComponentValue::Text(text) => 2usize.saturating_add(text.len()),
+            ComponentValue::Bytes(raw) => 2usize.saturating_add(raw.len()),
+        };
+        add_checked(
+            &mut len,
+            2usize
+                .saturating_add(key.as_str().len())
+                .saturating_add(value_len),
+            limit,
+        )?;
+    }
+    Ok(len)
+}
+
+fn measure_components(c: &ItemComponents, depth: u8, limit: usize) -> StorageResult<usize> {
     if depth > MAX_CONTAINER_DEPTH {
         return Err(corrupt("item container", "exceeds nesting limit"));
     }
-    let mut counter = LenCounter(0);
-    write_components_with(&mut counter, components, depth);
-    Ok(counter.0)
+    let mut total = 0usize;
+    add_checked(&mut total, 1, limit)?;
+    let tlv_budget = |used: usize| {
+        limit
+            .checked_sub(used)
+            .and_then(|rest| rest.checked_sub(3))
+            .ok_or_else(|| corrupt("item stack components", format!("exceeds limit {limit}")))
+    };
+    if !c.enchantments.is_empty() {
+        let len = measure_levels(&c.enchantments, tlv_budget(total)?)?;
+        add_tlv(&mut total, len, limit)?;
+    }
+    if !c.stored_enchantments.is_empty() {
+        let len = measure_levels(&c.stored_enchantments, tlv_budget(total)?)?;
+        add_tlv(&mut total, len, limit)?;
+    }
+    if let Some(name) = &c.custom_name {
+        let len = 1usize
+            .checked_add(name.as_str().len())
+            .ok_or_else(|| corrupt("item stack components", "overflow"))?;
+        add_tlv(&mut total, len, limit)?;
+    }
+    if c.repair_cost != 0 {
+        add_tlv(&mut total, 4, limit)?;
+    }
+    if let Some(potion) = &c.potion_contents {
+        let len = measure_potion(potion, tlv_budget(total)?)?;
+        add_tlv(&mut total, len, limit)?;
+    }
+    if !c.container.is_empty() {
+        if depth >= MAX_CONTAINER_DEPTH {
+            return Err(corrupt("item container", "exceeds nesting limit"));
+        }
+        let budget = tlv_budget(total)?;
+        let mut payload = 0usize;
+        add_checked(&mut payload, 1, budget)?;
+        for stack in c.container.values() {
+            add_checked(&mut payload, 1 + STACK_FIXED_BYTES, budget)?;
+            if let Some(nested) = stack.components().filter(|data| !data.is_empty()) {
+                let nested_len = measure_components(nested, depth + 1, budget - payload)?;
+                add_checked(&mut payload, nested_len, budget)?;
+            }
+        }
+        add_tlv(&mut total, payload, limit)?;
+    }
+    if let Some(trim) = &c.trim {
+        let len = 2usize
+            .checked_add(trim.material.as_str().len())
+            .and_then(|n| n.checked_add(trim.pattern.as_str().len()))
+            .ok_or_else(|| corrupt("item stack components", "overflow"))?;
+        add_tlv(&mut total, len, limit)?;
+    }
+    if c.dyed_color.is_some() {
+        add_tlv(&mut total, 4, limit)?;
+    }
+    if let Some(cooldown) = &c.use_cooldown {
+        let group_len = cooldown.group().map_or(0, |id| 1 + id.as_str().len());
+        add_tlv(&mut total, 5 + group_len, limit)?;
+    }
+    if !c.custom.is_empty() {
+        let len = measure_custom(&c.custom, tlv_budget(total)?)?;
+        add_tlv(&mut total, len, limit)?;
+    }
+    Ok(total)
 }
 
 fn write_stack_with(out: &mut impl Encoder, stack: &ItemStack) {

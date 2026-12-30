@@ -31,9 +31,10 @@ fn logical_payload_len(chunk: &Chunk) -> StorageResult<usize> {
         }
     }
     for (index, drop) in chunk.drops.iter().enumerate() {
+        let stack_len = stack_encoded_len(&drop.stack)?;
         total = total
             .checked_add(DROP_SLOT_FIXED_LEN)
-            .and_then(|n| n.checked_add(stack_encoded_len(&drop.stack).ok()?))
+            .and_then(|n| n.checked_add(stack_len))
             .ok_or_else(|| corrupt("logical payload length", "overflow"))?;
         if total > MAX_DECODED_CHUNK {
             return Err(corrupt(

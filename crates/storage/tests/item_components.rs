@@ -275,3 +275,111 @@ fn player_save_rejects_malformed_component_tags_and_ordering() {
     recompute_crc(&mut encoded);
     assert!(decode_player(id, &encoded).is_err());
 }
+
+#[test]
+fn oversized_container_components_return_error_without_panicking() {
+    let big_bytes = vec![0x5au8; domain::items::MAX_CUSTOM_VALUE_BYTES].into_boxed_slice();
+    let mut child_components = ItemComponents::default();
+    for idx in 0..domain::items::MAX_CUSTOM_COMPONENTS {
+        child_components = child_components.with_custom(
+            rid(&format!("mornlea:k{idx:02}")),
+            ComponentValue::Bytes(big_bytes.clone()),
+        );
+    }
+    let child_stack = domain::ItemStack::try_new(ITEM_STONE, 1, 0)
+        .unwrap()
+        .with_components(child_components)
+        .unwrap();
+    let mut outer = ItemComponents::default();
+    for slot in 0..16u8 {
+        outer = outer.with_container_slot(slot, child_stack.clone());
+    }
+    let stack = ItemStack::with_components(ITEM_STONE, 1, 0, Some(Arc::new(outer)));
+    assert!(stack.is_valid());
+
+    let mut inventory = Inventory::default();
+    inventory.hotbar.slots[0] = stack.clone();
+    let id = uuid(12);
+    let player_save = PlayerSave {
+        player_id: id,
+        revision: 1,
+        display_name: "Ada".into(),
+        current: PlayerLocation {
+            dimension: 0,
+            position: [0.0, 64.0, 0.0],
+        },
+        yaw: 0.0,
+        pitch: 0.0,
+        safe: None,
+        inventory: inventory.clone(),
+        health: 20.0,
+        hunger: 20,
+        saturation: 5.0,
+        exhaustion: 0.0,
+        respawn_present: false,
+        respawn_position: [0.0; 3],
+        respawn_dimension: 0,
+        armor: [ItemStack::EMPTY; 4],
+    };
+    assert!(encode_player(&player_save).is_err());
+
+    let cid = uuid(13);
+    let companion_save = CompanionSave {
+        revision: 1,
+        agent_namespace_id: uuid(14),
+        records: vec![CompanionBody {
+            id: cid,
+            dimension: 0,
+            position: [0.0, 64.0, 0.0],
+            yaw: 0.0,
+            pitch: 0.0,
+            inventory,
+        }],
+        lifecycles: vec![StoredCompanionLifecycle {
+            id: cid,
+            active: true,
+            memory_epoch: 1,
+            memory_revision: 0,
+            memory_operation_id: PlayerId::default(),
+            summary: String::new(),
+            tombstone_operation_id: PlayerId::default(),
+        }],
+        queues: Vec::new(),
+    };
+    assert!(encode_companions(&companion_save).is_err());
+
+    let mut drops = vec![DropSlot::default(); 32];
+    drops[0] = DropSlot {
+        generation: 1,
+        active: true,
+        stack,
+        block_index: 5,
+        age_ticks: 10,
+        pickup_delay_ticks: 0,
+    };
+    let chunk_save = ChunkSave {
+        key: ChunkKey {
+            dimension: 0,
+            x: 0,
+            z: 0,
+        },
+        revision: 1,
+        chunk: Chunk {
+            sections: vec![
+                ContainerSnapshot {
+                    kind: StorageKind::Single,
+                    bits: 0,
+                    single: 0,
+                    palette: Vec::new(),
+                    packed: Vec::new(),
+                };
+                domain::SECTIONS_PER_CHUNK
+            ],
+            biomes: vec![BiomeSnapshot::Single(0); domain::SECTIONS_PER_CHUNK],
+            drops,
+            furnaces: vec![FurnaceSlot::default(); 32],
+            chests: vec![ChestSlot::default(); 16],
+        },
+    };
+    assert!(encode_chunk(&chunk_save).is_err());
+}

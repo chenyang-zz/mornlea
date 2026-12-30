@@ -427,3 +427,43 @@ fn item_cooldown_packet_round_trips_and_rejects_invalid_wire() {
     trailing.push(0);
     assert!(ItemCooldown::decode(&trailing).is_err());
 }
+
+#[test]
+fn oversized_container_components_return_allocation_error() {
+    let big_bytes = vec![0x5au8; MAX_CUSTOM_VALUE_BYTES].into_boxed_slice();
+    let mut child_components = ItemComponents::default();
+    for idx in 0..MAX_CUSTOM_COMPONENTS {
+        child_components = child_components.with_custom(
+            rid(&format!("mornlea:k{idx:02}")),
+            ComponentValue::Bytes(big_bytes.clone()),
+        );
+    }
+    let child_stack = stack_with(ITEM_STONE, 1, Arc::new(child_components));
+    let mut outer = ItemComponents::default();
+    for slot in 0..16u8 {
+        outer = outer.with_container_slot(slot, child_stack.clone());
+    }
+    let outer = Arc::new(outer);
+    let mut hotbar = [ItemStack::EMPTY; HOTBAR_SLOTS];
+    hotbar[0] = stack_with(ITEM_STONE, 1, outer.clone());
+    let inv = InventoryState::new(
+        0,
+        hotbar,
+        [ItemStack::EMPTY; BACKPACK_SLOTS],
+        [ItemStack::EMPTY; ARMOR_SLOTS],
+        ItemStack::EMPTY,
+    )
+    .expect("valid domain stack");
+    assert_eq!(inv.encoded_len(), Err(ProtocolError::Allocation));
+
+    let drop = ItemDrop {
+        id: DropId::try_new(0, ChunkPos::new(0, 0), 1, 1).expect("drop id"),
+        block_index: 10,
+        item: ITEM_STONE,
+        count: 1,
+        durability: 0,
+        components: Some(outer),
+    };
+    let upserts = ItemDropUpserts::new(7, vec![drop]).expect("valid drop batch");
+    assert_eq!(upserts.encoded_len(), Err(ProtocolError::Allocation));
+}

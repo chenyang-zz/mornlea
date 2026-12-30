@@ -8,7 +8,7 @@ use domain::items::{
     MAX_CONTAINER_DEPTH, PotionContents, ResourceId,
 };
 
-use super::{ItemStack, MAX_ITEM_COMPONENTS_WIRE_BYTES};
+use super::{ItemStack, MAX_ITEM_COMPONENTS_WIRE_BYTES, STACK_FIXED_WIRE_BYTES};
 use crate::bytes::SliceWriter;
 use crate::error::ProtocolError;
 
@@ -71,12 +71,143 @@ pub(super) fn encoded_len(components: &ItemComponents) -> Result<usize, Protocol
     components
         .validate()
         .map_err(|_| ProtocolError::InvalidRange)?;
-    let mut counter = LenCounter(0);
-    write_components(&mut counter, components, 0);
-    if counter.0 > MAX_ITEM_COMPONENTS_WIRE_BYTES {
+    measure_components(components, 0, MAX_ITEM_COMPONENTS_WIRE_BYTES)
+}
+
+fn add_checked(total: &mut usize, delta: usize, limit: usize) -> Result<(), ProtocolError> {
+    let next = total.checked_add(delta).ok_or(ProtocolError::Allocation)?;
+    if next > limit {
         return Err(ProtocolError::Allocation);
     }
-    Ok(counter.0)
+    *total = next;
+    Ok(())
+}
+
+fn add_tlv(total: &mut usize, payload: usize, limit: usize) -> Result<(), ProtocolError> {
+    u16::try_from(payload).map_err(|_| ProtocolError::Allocation)?;
+    let tlv = 3usize
+        .checked_add(payload)
+        .ok_or(ProtocolError::Allocation)?;
+    add_checked(total, tlv, limit)
+}
+
+fn measure_levels(levels: &BTreeMap<ResourceId, u8>, limit: usize) -> Result<usize, ProtocolError> {
+    let mut len = 1usize;
+    for id in levels.keys() {
+        add_checked(&mut len, 2usize.saturating_add(id.as_str().len()), limit)?;
+    }
+    Ok(len)
+}
+
+fn measure_potion(potion: &PotionContents, limit: usize) -> Result<usize, ProtocolError> {
+    let mut len = 2usize;
+    if let Some(id) = &potion.potion {
+        add_checked(&mut len, 1usize.saturating_add(id.as_str().len()), limit)?;
+    }
+    if potion.custom_color.is_some() {
+        add_checked(&mut len, 4, limit)?;
+    }
+    if let Some(name) = &potion.custom_name {
+        add_checked(&mut len, 1usize.saturating_add(name.as_str().len()), limit)?;
+    }
+    for effect in &potion.custom_effects {
+        add_checked(
+            &mut len,
+            7usize.saturating_add(effect.effect.as_str().len()),
+            limit,
+        )?;
+    }
+    Ok(len)
+}
+
+fn measure_custom(
+    custom: &BTreeMap<ResourceId, ComponentValue>,
+    limit: usize,
+) -> Result<usize, ProtocolError> {
+    let mut len = 1usize;
+    for (key, value) in custom {
+        let value_len = match value {
+            ComponentValue::Bool(_) => 1,
+            ComponentValue::Int(_) => 8,
+            ComponentValue::Text(text) => 2usize.saturating_add(text.len()),
+            ComponentValue::Bytes(raw) => 2usize.saturating_add(raw.len()),
+        };
+        add_checked(
+            &mut len,
+            2usize
+                .saturating_add(key.as_str().len())
+                .saturating_add(value_len),
+            limit,
+        )?;
+    }
+    Ok(len)
+}
+
+fn measure_components(c: &ItemComponents, depth: u8, limit: usize) -> Result<usize, ProtocolError> {
+    let mut total = 0usize;
+    add_checked(&mut total, 1, limit)?;
+    let tlv_budget = |used: usize| {
+        limit
+            .checked_sub(used)
+            .and_then(|rest| rest.checked_sub(3))
+            .ok_or(ProtocolError::Allocation)
+    };
+    if !c.enchantments.is_empty() {
+        let len = measure_levels(&c.enchantments, tlv_budget(total)?)?;
+        add_tlv(&mut total, len, limit)?;
+    }
+    if !c.stored_enchantments.is_empty() {
+        let len = measure_levels(&c.stored_enchantments, tlv_budget(total)?)?;
+        add_tlv(&mut total, len, limit)?;
+    }
+    if let Some(name) = &c.custom_name {
+        let len = 1usize
+            .checked_add(name.as_str().len())
+            .ok_or(ProtocolError::Allocation)?;
+        add_tlv(&mut total, len, limit)?;
+    }
+    if c.repair_cost != 0 {
+        add_tlv(&mut total, 4, limit)?;
+    }
+    if let Some(potion) = &c.potion_contents {
+        let len = measure_potion(potion, tlv_budget(total)?)?;
+        add_tlv(&mut total, len, limit)?;
+    }
+    if !c.container.is_empty() {
+        if depth >= MAX_CONTAINER_DEPTH {
+            return Err(ProtocolError::InvalidRange);
+        }
+        let budget = tlv_budget(total)?;
+        let mut payload = 0usize;
+        add_checked(&mut payload, 1, budget)?;
+        for stack in c.container.values() {
+            add_checked(&mut payload, 1 + STACK_FIXED_WIRE_BYTES, budget)?;
+            if let Some(nested) = stack.components().filter(|data| !data.is_empty()) {
+                let nested_len = measure_components(nested, depth + 1, budget - payload)?;
+                add_checked(&mut payload, nested_len, budget)?;
+            }
+        }
+        add_tlv(&mut total, payload, limit)?;
+    }
+    if let Some(trim) = &c.trim {
+        let len = 2usize
+            .checked_add(trim.material.as_str().len())
+            .and_then(|n| n.checked_add(trim.pattern.as_str().len()))
+            .ok_or(ProtocolError::Allocation)?;
+        add_tlv(&mut total, len, limit)?;
+    }
+    if c.dyed_color.is_some() {
+        add_tlv(&mut total, 4, limit)?;
+    }
+    if let Some(cooldown) = &c.use_cooldown {
+        let group_len = cooldown.group().map_or(0, |id| 1 + id.as_str().len());
+        add_tlv(&mut total, 5 + group_len, limit)?;
+    }
+    if !c.custom.is_empty() {
+        let len = measure_custom(&c.custom, tlv_budget(total)?)?;
+        add_tlv(&mut total, len, limit)?;
+    }
+    Ok(total)
 }
 
 pub(super) fn write_stack(stack: &ItemStack, out: &mut SliceWriter<'_>, depth: u8) {
