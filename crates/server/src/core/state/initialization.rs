@@ -115,6 +115,7 @@ impl AuthorityState {
             source_companions: SourceCompanionBook::default(),
             passive_snow: PassiveSnowBook::default(),
             session_views: BTreeMap::new(),
+            pending_cooldown_clears: Vec::new(),
             trusted_observer_enabled: false,
             trusted_observers: BTreeMap::new(),
             path_scratch: None,

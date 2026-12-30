@@ -8,7 +8,7 @@ pub(crate) fn begin_reset(
     actor: &mut ActorRecord,
     runtime: &mut ActorRuntime,
     restore: &PendingRestore,
-) -> Result<(), ServerError> {
+) -> Result<Vec<domain::CooldownGroup>, ServerError> {
     if !matches!(actor.key, ActorKey::Player(_))
         || !matches!(actor.body, ActorBody::Player(_))
         || runtime.key != actor.key
@@ -62,8 +62,7 @@ pub(crate) fn begin_reset(
     runtime.freeze_ticks = 0;
     runtime.eating = None;
     runtime.bow = None;
-    runtime.item_cooldowns.clear();
-    Ok(())
+    Ok(runtime.item_cooldowns.clear())
 }
 
 #[cfg(test)]
@@ -256,7 +255,10 @@ mod tests {
         let ever_spawned = true;
         let want = expected(actor.clone(), runtime.clone(), [-31.5, 321.0, 48.5]);
         let restore = scan(RestoreKind::Player, ChunkPos::new(-2, 3), 1, true);
-        assert_eq!(begin_reset(&mut actor, &mut runtime, &restore), Ok(()));
+        assert_eq!(
+            begin_reset(&mut actor, &mut runtime, &restore),
+            Ok(Vec::new())
+        );
         assert_eq!((actor, runtime), want);
         assert_eq!(inventory, inventory_before);
         assert_eq!(raw_ack, 3);
@@ -434,5 +436,19 @@ mod tests {
         let want = expected(actor.clone(), runtime.clone(), [-31.5, 321.0, 48.5]);
         begin_reset(&mut actor, &mut runtime, &restore).unwrap();
         assert_eq!((actor, runtime), want);
+    }
+    #[test]
+    fn returns_cleared_cooldown_groups_in_deterministic_order() {
+        let (mut actor, mut runtime, _) = pair();
+        let named = domain::CooldownGroup::Named(
+            domain::items::ResourceId::try_new("mornlea:reset_order").unwrap(),
+        );
+        let item = domain::CooldownGroup::Item(domain::items::ITEM_STONE);
+        runtime.item_cooldowns.add(named.clone(), 10).unwrap();
+        runtime.item_cooldowns.add(item.clone(), 5).unwrap();
+        let restore = scan(RestoreKind::Player, ChunkPos::new(-2, 3), 1, true);
+        let cleared = begin_reset(&mut actor, &mut runtime, &restore).unwrap();
+        assert_eq!(cleared, vec![item, named]);
+        assert!(runtime.item_cooldowns.is_empty());
     }
 }

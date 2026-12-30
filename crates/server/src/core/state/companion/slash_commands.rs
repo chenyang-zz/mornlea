@@ -2,6 +2,7 @@ use super::*;
 use crate::core::actor_placement::{
     RestoreCandidate, SpawnColumn, body_space, fits_world_height, scan_spawn_column,
 };
+use crate::core::source_player_reset::begin_reset;
 use crate::rules::slash_commands::{SlashOutcome, dimension_label};
 
 type OriginTransientInventory = (
@@ -101,15 +102,13 @@ impl AuthorityState {
                 SlashOutcome::broadcast(format!("Weather set to {label}."))
             }
             SlashCommand::DifficultyQuery => {
-                let wire = self
-                    .residents
-                    .environment
-                    .as_ref()
-                    .map(|env| env.difficulty)
-                    .unwrap_or_else(|| {
+                let wire = self.residents.environment.as_ref().map_or_else(
+                    || {
                         self.initial_environment(RuleTunables::source_defaults())
                             .difficulty
-                    });
+                    },
+                    |env| env.difficulty,
+                );
                 let difficulty = crate::rules::player_survival::SurvivalDifficulty::from_wire(wire)
                     .unwrap_or(crate::rules::player_survival::SurvivalDifficulty::Normal);
                 SlashOutcome::reply(format!("Difficulty is {}.", difficulty_label(difficulty)))
@@ -345,12 +344,8 @@ impl AuthorityState {
             .entries
             .get_mut(&session)
             .ok_or(UNAVAILABLE)?;
-        crate::core::source_player_reset::begin_reset(
-            &mut staged_actor,
-            &mut staged_runtime,
-            &entry.restore,
-        )
-        .map_err(|_| UNAVAILABLE)?;
+        let cleared = begin_reset(&mut staged_actor, &mut staged_runtime, &entry.restore)
+            .map_err(|_| UNAVAILABLE)?;
         entry
             .restore
             .restart_player(dimension, candidate.into_iter().collect())
@@ -377,6 +372,7 @@ impl AuthorityState {
         self.residents.mining.remove(&actor_key);
         self.residents.sleeping.remove(&session);
         self.views.remove(&session);
+        self.queue_cooldown_clears(session, cleared);
         Ok(())
     }
 }

@@ -245,11 +245,12 @@ impl<'a> TickContext<'a> {
             return Err(invalid);
         }
         let runtime = self.runtimes.get_mut(&key).ok_or(invalid)?;
-        super::super::source_player_reset::begin_reset(actor, runtime, restore)?;
+        let cleared = super::super::source_player_reset::begin_reset(actor, runtime, restore)?;
 
         self.mining.remove(&key);
         self.sleeping.remove(&session);
         self.suppressed_mining.remove(&key);
+        crate::rules::cooldowns::emit_cleared(self, session, cleared)?;
         Ok(())
     }
 

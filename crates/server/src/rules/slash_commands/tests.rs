@@ -1997,3 +1997,81 @@ fn real_depths_terrain_travel_lands_in_cavern_and_rejects_roof_tp() {
         ]
     );
 }
+
+#[test]
+fn pending_dimension_restore_emits_item_cooldown_clear_events() {
+    let mut state = AuthorityState::try_new_with_metadata(
+        ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
+        storage::Metadata {
+            generation: domain::WorldGenSettings::with_defaults(42),
+            spawn_dimension: i32::from(Dimension::OVERWORLD.get()),
+            spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
+            world_time_ticks: 0,
+            day_phase_offset: 0,
+            weather_kind: 0,
+            weather_ticks_remaining: 0,
+            depths_spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
+            depths_seed_salt: 0x9e37_79b9_7f4a_7c15,
+            difficulty: 0,
+        },
+    )
+    .unwrap();
+    state.enable_source_player_restoration(1).unwrap();
+    state.enable_live_chunks().unwrap();
+    let login = LoginStart::new(player_id(1), "Ada", 2).unwrap();
+    let inbound = LoginStart::decode_inbound(&login.encode().unwrap()).unwrap();
+    let session = state
+        .prepare(admit_login(inbound).unwrap(), TransportKind::Memory)
+        .unwrap();
+    state.install(session, None).unwrap();
+    state.activate(session).unwrap();
+
+    let mut goals = SourceGoals::default();
+    state
+        .advance_source_tick(TickBudget::full(), &mut goals)
+        .unwrap();
+    offer_source_chunk(
+        &mut state,
+        ChunkKey {
+            dimension: Dimension::OVERWORLD,
+            pos: ChunkPos::new(0, 0),
+        },
+    );
+    state
+        .advance_source_tick(TickBudget::full(), &mut goals)
+        .unwrap();
+
+    let named = domain::CooldownGroup::Named(
+        domain::items::ResourceId::try_new("mornlea:travel_group").unwrap(),
+    );
+    let item = domain::CooldownGroup::Item(domain::items::ITEM_STONE);
+    let mut residents = state.residents();
+    let runtime = residents
+        .runtimes
+        .get_mut(&ActorKey::Player(session))
+        .expect("player runtime");
+    runtime.item_cooldowns.add(item.clone(), 15).unwrap();
+    runtime.item_cooldowns.add(named.clone(), 30).unwrap();
+    state.commit_residents(residents);
+
+    send_chat(&mut state, session, "/dimension depths");
+    let travel_tick = state
+        .advance_source_tick(TickBudget::full(), &mut goals)
+        .unwrap();
+    assert!(
+        state.residents().runtimes[&ActorKey::Player(session)]
+            .item_cooldowns
+            .is_empty()
+    );
+    for group in [item, named] {
+        let expected = domain::RoutedEvent::new(
+            EventRecipient::Session(session.get()),
+            Event::ItemCooldown(domain::ItemCooldown::clear(group)),
+        );
+        assert!(
+            travel_tick.events.contains(&expected),
+            "missing cooldown clear event: {expected:?}, got {:?}",
+            travel_tick.events
+        );
+    }
+}

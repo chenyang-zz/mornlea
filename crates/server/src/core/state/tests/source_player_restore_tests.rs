@@ -1809,6 +1809,33 @@ fn ctx_reset_death_prepared_pair_reuses_mapping() {
     assert_eq!(c.inventories, inventories);
 }
 #[test]
+fn source_player_reset_emits_item_cooldown_clear_events() {
+    let (mut a, s, _) = ctx_fixture(false);
+    let named = domain::CooldownGroup::Named(
+        domain::items::ResourceId::try_new("mornlea:reset_group").unwrap(),
+    );
+    let item = domain::CooldownGroup::Item(domain::items::ITEM_STONE);
+    let r = a.residents.runtimes.get_mut(&ActorKey::Player(s)).unwrap();
+    r.item_cooldowns.add(item.clone(), 12).unwrap();
+    r.item_cooldowns.add(named.clone(), 24).unwrap();
+    let book = std::mem::take(&mut a.source_players);
+    let mut c = TickContext::for_tick(&mut a, TickBudget::full());
+    c.begin_source_player_reset(s, &book.entries[&s].restore)
+        .unwrap();
+    assert!(c.runtimes[&ActorKey::Player(s)].item_cooldowns.is_empty());
+    for group in [item, named] {
+        let expected = domain::RoutedEvent::new(
+            domain::EventRecipient::Session(s.get()),
+            domain::Event::ItemCooldown(domain::ItemCooldown::clear(group)),
+        );
+        assert!(
+            c.events().contains(&expected),
+            "missing cooldown clear event: {expected:?}, got {:?}",
+            c.events()
+        );
+    }
+}
+#[test]
 fn ctx_reset_clears_only_owned_transients() {
     let (mut a, s, other) = ctx_fixture(true);
     let other = other.unwrap();

@@ -187,6 +187,22 @@ impl AuthorityState {
         self.session_views = views;
     }
 
+    pub(crate) fn queue_cooldown_clears(
+        &mut self,
+        session: SessionKey,
+        groups: Vec<domain::CooldownGroup>,
+    ) {
+        for group in groups {
+            self.pending_cooldown_clears.push((session, group));
+        }
+    }
+
+    pub(crate) fn take_pending_cooldown_clears(
+        &mut self,
+    ) -> Vec<(SessionKey, domain::CooldownGroup)> {
+        std::mem::take(&mut self.pending_cooldown_clears)
+    }
+
     pub(crate) fn resident_actors(&self) -> &[ActorRecord] {
         &self.residents.actors
     }

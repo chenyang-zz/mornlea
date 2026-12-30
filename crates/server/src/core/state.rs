@@ -207,6 +207,7 @@ pub struct AuthorityState {
     source_companions: SourceCompanionBook,
     passive_snow: PassiveSnowBook,
     session_views: BTreeMap<SessionKey, SessionView>,
+    pending_cooldown_clears: Vec<(SessionKey, domain::CooldownGroup)>,
     trusted_observer_enabled: bool,
     trusted_observers: BTreeMap<SessionKey, trusted_observer::TrustedObserverRecord>,
     path_scratch: Option<engine::native::contracts::pathfind::PathScratch>,

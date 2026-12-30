@@ -70,6 +70,18 @@ impl AuthorityState {
         }
     }
 
+    pub(super) fn emit_pending_cooldown_clears(&mut self, events: &mut Vec<RoutedEvent>) {
+        for (session, group) in self.take_pending_cooldown_clears() {
+            if !self.session_active(session) {
+                continue;
+            }
+            events.push(RoutedEvent::new(
+                EventRecipient::Session(session.get()),
+                Event::ItemCooldown(domain::ItemCooldown::clear(group)),
+            ));
+        }
+    }
+
     pub(super) fn emit_records(
         &mut self,
         observers: &[Observer],
