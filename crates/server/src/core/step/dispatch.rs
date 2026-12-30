@@ -6,6 +6,7 @@ pub(super) struct DispatchRows<'a, 'ctx, 'goals> {
     pub(super) dispatched: &'a [CommandEnvelope],
     pub(super) fluid_schedule: &'a mut fluids::FluidSchedule,
     pub(super) gravity_schedule: &'a mut falling_blocks::GravitySchedule,
+    pub(super) fire_schedule: &'a mut fire::FireSchedule,
     pub(super) source_companions: &'a mut SourceCompanionBook,
     pub(super) source_players: &'a mut SourcePlayerBook,
     pub(super) passive_snow: &'a mut passives::PassiveSnowBook,
@@ -20,6 +21,7 @@ pub(super) fn dispatch_rows(rows: DispatchRows<'_, '_, '_>) -> Result<(), Server
         dispatched,
         fluid_schedule,
         gravity_schedule,
+        fire_schedule,
         source_companions,
         source_players,
         passive_snow,
@@ -189,6 +191,7 @@ pub(super) fn dispatch_rows(rows: DispatchRows<'_, '_, '_>) -> Result<(), Server
     crops::settle_snow_footprints(&mut footprints, context)?;
     random_blocks::run(context, batch_call(RulePhase::RandomBlock))?;
     random_blocks::advance(context, &active_keys)?;
+    fire::advance(context, tick, fire_schedule, &active_keys)?;
     containers::drain_commands(context)?;
     containers::sync_barrel_open_states(context)?;
     for actor in mining_actors(context) {
@@ -202,6 +205,7 @@ pub(super) fn dispatch_rows(rows: DispatchRows<'_, '_, '_>) -> Result<(), Server
     world_mutation::record_composter_ready(context, tick);
     feed_fluid_schedule(fluid_schedule, context, tick, fluid_delay);
     feed_gravity_schedule(gravity_schedule, context, tick);
+    feed_fire_schedule(fire_schedule, context, tick);
     environment::run(context, batch_call(RulePhase::EnvironmentEnd))?;
     Ok(())
 }

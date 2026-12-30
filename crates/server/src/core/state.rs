@@ -40,6 +40,7 @@ use super::source_companion_restore::SourceCompanionBook;
 use super::source_player_restore::SourcePlayerBook;
 use super::world::ReadyChunk;
 use crate::rules::falling_blocks::GravitySchedule;
+use crate::rules::fire::FireSchedule;
 use crate::rules::fluids::FluidSchedule;
 use crate::rules::passives::PassiveSnowBook;
 use crate::rules::supports::SupportQueue;
@@ -197,6 +198,7 @@ pub struct AuthorityState {
     views: BTreeMap<SessionKey, ViewLease>,
     fluid_schedule: FluidSchedule,
     gravity_schedule: GravitySchedule,
+    fire_schedule: FireSchedule,
     residents: ResidentTickState,
     source_player_radius: Option<u8>,
     source_players: SourcePlayerBook,

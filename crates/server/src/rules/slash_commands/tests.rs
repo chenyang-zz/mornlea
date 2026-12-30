@@ -418,6 +418,7 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
         ("stone_shovel", ITEM_STONE_SHOVEL, 131),
         ("iron_shovel", ITEM_IRON_SHOVEL, 250),
         ("shears", ITEM_SHEARS, 238),
+        ("flint_and_steel", ITEM_FLINT_AND_STEEL, 64),
     ] {
         assert_eq!(
             parse_slash_command(&format!("/give {name}")),
@@ -524,6 +525,7 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
         ("dragon_egg", ITEM_DRAGON_EGG, 1),
         ("pointed_dripstone", ITEM_POINTED_DRIPSTONE, 4),
         ("apple", ITEM_APPLE, 4),
+        ("netherrack", ITEM_NETHERRACK, 16),
     ] {
         assert_eq!(
             parse_slash_command(&format!("/give {name} {count}")),
@@ -576,7 +578,8 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
         "/dimension minecraft:depths",
         "/dimension depths extra",
         "/give 0 1",
-        "/give 191 1",
+        "/give 193 1",
+        "/give flint_and_steel 2",
         "/give oak_sign 17",
         "/give lava_bucket 2",
         "/give nonexistent 1",

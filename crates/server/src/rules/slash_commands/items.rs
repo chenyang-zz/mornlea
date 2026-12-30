@@ -180,4 +180,6 @@ pub(super) const ITEM_NAMES: &[(u16, &str)] = &[
     (ITEM_DRAGON_EGG, "dragon_egg"),
     (ITEM_POINTED_DRIPSTONE, "pointed_dripstone"),
     (ITEM_APPLE, "apple"),
+    (ITEM_FLINT_AND_STEEL, "flint_and_steel"),
+    (ITEM_NETHERRACK, "netherrack"),
 ];

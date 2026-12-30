@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use domain::blocks::{BlockId, block_id};
 use domain::mining::is_snow_layer;
 
 use super::{ReadyChunk, SectionFrequencies};
@@ -18,6 +19,8 @@ pub(super) struct RandomTickSectionIndex {
     snow_layer_sections: u32,
     fluid_counts: [u16; 24],
     fluid_sections: u32,
+    fire_counts: [u16; 24],
+    fire_sections: u32,
     surface_section_counts: [u16; 24],
     surface_sections: u32,
 }
@@ -60,6 +63,8 @@ impl RandomTickSectionIndex {
             snow_layer_sections: 0,
             fluid_counts: [0; 24],
             fluid_sections: 0,
+            fire_counts: [0; 24],
+            fire_sections: 0,
             surface_section_counts: [0; 24],
             surface_sections: 0,
         };
@@ -89,6 +94,10 @@ impl RandomTickSectionIndex {
                 if world::is_fluid(block) {
                     index.fluid_counts[section] += count;
                     index.fluid_sections |= bit;
+                }
+                if block_id(block) == Some(BlockId::Fire) {
+                    index.fire_counts[section] += count;
+                    index.fire_sections |= bit;
                 }
             }
         }
@@ -130,6 +139,13 @@ impl RandomTickSectionIndex {
             section,
             world::is_fluid(previous),
             world::is_fluid(block),
+        );
+        adjust_section_count(
+            &mut self.fire_counts,
+            &mut self.fire_sections,
+            section,
+            block_id(previous) == Some(BlockId::Fire),
+            block_id(block) == Some(BlockId::Fire),
         );
     }
 
@@ -191,6 +207,13 @@ impl ReadyChunk {
             return true;
         }
         section < 24 && (self.random_sections.fluid_sections & (1u32 << section)) != 0
+    }
+
+    pub(crate) fn fire_section_mask(&self) -> u32 {
+        if !self.estimate_valid {
+            return ALL_SECTIONS_MASK;
+        }
+        self.random_sections.fire_sections
     }
 
     pub(crate) fn section_min_precip_temp_offset_c(&self, section: usize) -> Option<i8> {

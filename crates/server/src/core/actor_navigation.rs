@@ -43,7 +43,7 @@ const fn build_world_path_types() -> [PathType; BLOCK_ID_MAX as usize] {
             } else {
                 match block {
                     BlockId::Water => PathType::Water,
-                    BlockId::Lava | BlockId::Fire => PathType::Lava,
+                    BlockId::Lava | BlockId::Fire | BlockId::SoulFire => PathType::Lava,
                     BlockId::Campfire if matches!(state.lit(), Some(true)) => PathType::Lava,
                     BlockId::Door => match (state.door_half(), state.open()) {
                         (Some(DoorHalf::Upper), _) => PathType::DoorUpper,
@@ -285,6 +285,7 @@ mod tests {
             domain::blocks::LAVA_FALLING,
             domain::blocks::LAVA_LEVEL_7,
             domain::blocks::FIRE,
+            domain::blocks::SOUL_FIRE,
         ] {
             assert_eq!(table.path_type(hazard), PathType::Lava);
             assert!(!table.is_passable(hazard));

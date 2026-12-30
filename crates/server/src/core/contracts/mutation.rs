@@ -85,6 +85,7 @@ pub enum SystemRule {
     Support,
     Footprint,
     FallingBlock,
+    Fire,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

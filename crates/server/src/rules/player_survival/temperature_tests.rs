@@ -8,8 +8,8 @@ use crate::core::state::{AuthorityState, TickContext};
 use crate::rules::environment::ambient_temperature;
 use crate::rules::player_survival;
 use domain::blocks::{
-    FIRE, FURNACE, LAVA_FALLING, LAVA_SOURCE, LIGHT_BLOCK, STONE, TORCH_STANDING, TORCH_WALL_NEG_Z,
-    TORCH_WALL_POS_X,
+    BlockState, FIRE, FURNACE, LAVA_FALLING, LAVA_SOURCE, LIGHT_BLOCK, SOUL_FIRE, STONE,
+    TORCH_STANDING, TORCH_WALL_NEG_Z, TORCH_WALL_POS_X,
 };
 use domain::items::{ITEM_IRON_BOOTS, ITEM_IRON_CHESTPLATE, ITEM_IRON_HELMET, ITEM_IRON_LEGGINGS};
 use domain::survival::{INITIAL_SATURATION, MAX_AIR_SUPPLY, MAX_HEALTH, MAX_HUNGER};
@@ -201,6 +201,11 @@ fn heat_sources_take_non_stacking_max_within_radius_and_ignore_out_of_range() {
     assert_eq!(block_heat_bonus_c(LAVA_SOURCE), LAVA_HEAT_BONUS_C);
     assert_eq!(block_heat_bonus_c(LAVA_FALLING), LAVA_HEAT_BONUS_C);
     assert_eq!(block_heat_bonus_c(FIRE), FIRE_HEAT_BONUS_C);
+    assert_eq!(
+        block_heat_bonus_c(BlockState::fire(7).expect("fire age").id()),
+        FIRE_HEAT_BONUS_C
+    );
+    assert_eq!(block_heat_bonus_c(SOUL_FIRE), FIRE_HEAT_BONUS_C);
     assert_eq!(block_heat_bonus_c(FURNACE), FURNACE_HEAT_BONUS_C);
     assert_eq!(block_heat_bonus_c(TORCH_STANDING), TORCH_HEAT_BONUS_C);
     assert_eq!(block_heat_bonus_c(TORCH_WALL_POS_X), TORCH_HEAT_BONUS_C);

@@ -124,6 +124,24 @@ impl<'a> AuthorityReadView<'a> {
             .map(|chunk| chunk.random_tick_section_mask(snow_precip_active, section_can_freeze))
     }
 
+    pub(crate) fn fire_section_mask(&self, key: ChunkKey) -> Option<u32> {
+        if !self.available(key) {
+            return None;
+        }
+        let mut mask = self.ready.get(&key)?.fire_section_mask();
+        if let Some(staged) = self.blocks.chunk(key) {
+            for ((_, pos), obs) in staged {
+                if domain::blocks::block_id(obs.block) == Some(domain::blocks::BlockId::Fire) {
+                    let y = pos.y();
+                    if (-64..320).contains(&y) {
+                        mask |= 1u32 << (((y + 64) >> 4) as u32);
+                    }
+                }
+            }
+        }
+        Some(mask)
+    }
+
     /// Exact Ready identity including accepted work in this tick. Sparse
     /// observations cannot supply a revision for an unavailable chunk.
     pub fn ready_chunk_revision(&self, key: ChunkKey) -> Option<u64> {

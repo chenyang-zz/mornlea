@@ -258,4 +258,14 @@ impl AuthorityState {
     pub fn gravity_schedule_mut(&mut self) -> &mut GravitySchedule {
         &mut self.gravity_schedule
     }
+
+    /// Carried fire schedule for inspection and seeding.
+    pub fn fire_schedule(&self) -> &FireSchedule {
+        &self.fire_schedule
+    }
+
+    /// Exclusive carried fire schedule swapped out by the reducer.
+    pub fn fire_schedule_mut(&mut self) -> &mut FireSchedule {
+        &mut self.fire_schedule
+    }
 }

@@ -102,3 +102,21 @@ pub fn feed_gravity_schedule(
         }
     }
 }
+
+pub fn feed_fire_schedule(schedule: &mut fire::FireSchedule, context: &TickContext<'_>, now: u64) {
+    use domain::blocks::{BlockId, block_id};
+
+    let seed = context
+        .read()
+        .environment()
+        .map_or(0, |environment| environment.seed);
+    for observed in context.changed_blocks() {
+        let dim = observed.key.dimension;
+        if block_id(observed.block) == Some(BlockId::Fire) {
+            let delay = fire::fire_tick_delay(seed, now, dim, observed.pos);
+            schedule.enqueue_if_absent(dim, observed.pos, now.saturating_add(delay));
+        } else {
+            schedule.cancel(dim, observed.pos);
+        }
+    }
+}
