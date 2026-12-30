@@ -35,7 +35,7 @@ Alpha channel rules match the terrain render pass for each slot:
 - **Cutout.** Every pixel must use binary alpha (`0` or `255`) with no intermediate alpha values.
 - **Any.** Any alpha value is allowed (used for water, mining cracks, cow/beef sprites, and item icons).
 
-Mip downsampling uses cutout-preserving max alpha (RGB floor average, alpha max) for layers `12`, `13`, `31..=54`, `59`, `68`, `69..=78`, `81..=113`, `164..=180`, `197..=203`, `222..=249`, `255..=256`, `422..=444`, `450..=452`, and `454`. All other layers use full RGBA floor averaging.
+Mip downsampling uses cutout-preserving max alpha (RGB floor average, alpha max) for layers `12`, `13`, `31..=54`, `59`, `68`, `69..=78`, `81..=113`, `164..=180`, `197..=203`, `222..=249`, `255..=256`, `422..=444`, `450..=452`, `454`, and `458`. All other layers use full RGBA floor averaging.
 
 ### Overridable slots
 
@@ -83,6 +83,8 @@ The slot table below mirrors [slots.rs](../crates/godot/src/texture_pack/slots.r
 | Soul fire | `452` | `soul_fire` | Cutout |
 | Infiniburn blocks | `453` | `netherrack` | Opaque |
 | Fire starter items | `454` | `flint_and_steel` | Any |
+| Explosives | `455..=457` | `tnt_side`, `tnt_top`, `tnt_bottom` | Opaque |
+| Explosive materials | `458` | `gunpowder` | Any |
 
 ### Broken-tool derivation
 
@@ -154,7 +156,7 @@ tools/godot/sync-assets.sh --check
 
 `godot/assets/generated/` contains:
 
-- `atlas.rgba8`: layer-major, mip-major RGBA8 terrain atlas (16x16 base, 5 mip levels, 455 layers).
+- `atlas.rgba8`: layer-major, mip-major RGBA8 terrain atlas (16x16 base, 5 mip levels, 459 layers).
 - `fonts/`: registered `NotoSansCJKsc-Regular.otf`, its `.import` sidecar (`allow_system_fallback=false`), provenance JSON, and `OFL.txt`.
 - `licenses/pastelcraft/`: copied `ATTRIBUTION.md`, `LICENSE.txt`, and `PROVENANCE.json`.
 - `manifest.json`: deterministic output list with per-file SHA-256 digests and aggregate `output_checksum`.
