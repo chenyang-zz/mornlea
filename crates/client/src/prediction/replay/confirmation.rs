@@ -217,6 +217,7 @@ impl PredictionReplay {
                         look: step.control.look(),
                         tool_slot: step.tool_slot,
                         held: step.held,
+                        mode: step.mining_mode,
                         position: state.position,
                         pose: locomotion.pose,
                         on_ground: state.on_ground,
@@ -258,6 +259,7 @@ impl PredictionReplay {
         self.mining = PredictedMining::Idle;
         self.selected_slot = domain::HotbarSlot::new(0).expect("slot 0");
         self.held = 0;
+        self.mining_mode = domain::mining::MiningMode::Survival;
         self.has_arrows = false;
         self.container_open = false;
         self.predicted = None;

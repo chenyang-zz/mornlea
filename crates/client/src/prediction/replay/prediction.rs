@@ -12,6 +12,7 @@ impl PredictionReplay {
             pending: Vec::new(),
             selected_slot: domain::HotbarSlot::new(0).expect("slot 0"),
             held: 0,
+            mining_mode: domain::mining::MiningMode::Survival,
             has_arrows: false,
             container_open: false,
             mining: PredictedMining::Idle,
@@ -90,6 +91,14 @@ impl PredictionReplay {
 
     pub fn set_container_open(&mut self, open: bool) {
         self.container_open = open;
+    }
+
+    pub fn set_mining_mode(&mut self, mode: domain::mining::MiningMode) {
+        self.mining_mode = mode;
+    }
+
+    pub fn mining_mode(&self) -> domain::mining::MiningMode {
+        self.mining_mode
     }
 
     fn is_bow_drawing(&self, health: u8, control: &PlayerControl) -> bool {
@@ -288,6 +297,7 @@ impl PredictionReplay {
                 look,
                 tool_slot: self.selected_slot,
                 held: self.held,
+                mode: self.mining_mode,
                 position: state.position,
                 pose: next_locomotion.pose,
                 on_ground: state.on_ground,
@@ -303,6 +313,7 @@ impl PredictionReplay {
             tool_slot: self.selected_slot,
             held: self.held,
             mining_active,
+            mining_mode: self.mining_mode,
             mined: next_mining.identity(),
             bow_drawing,
             post_position: state.position,

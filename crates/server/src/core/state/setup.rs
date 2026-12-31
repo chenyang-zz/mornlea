@@ -20,6 +20,7 @@ impl<'a> TickContext<'a> {
         context.primed_tnts = residents.primed_tnts;
         context.environment = residents.environment;
         context.sleeping = residents.sleeping;
+        context.mining_modes = residents.mining_modes;
         context.blocks = residents.blocks;
         context.ready = residents.ready;
         context.light = residents.light;
@@ -125,6 +126,7 @@ impl<'a> TickContext<'a> {
             sleep_record: SleepState::try_new(Vec::new(), 0, None)
                 .expect("an empty sleep record satisfies the bed ceiling"),
             sleeping: BTreeSet::new(),
+            mining_modes: BTreeMap::new(),
             budget,
             spent: TickUsage::default(),
             outcome: TickOutcome::default(),

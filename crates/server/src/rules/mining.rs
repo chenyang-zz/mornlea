@@ -1,5 +1,5 @@
 use domain::mining::{
-    MiningKey, MiningStepInput, MiningStepOutcome, MiningSwing, block_mining_spec, step_mining,
+    MiningKey, MiningStepInput, MiningStepOutcome, MiningSwing, can_mine_block, step_mining,
 };
 use domain::{BlockPos, CompanionId, Dimension, PlayerControl, PlayerControlParts, RejectReason};
 
@@ -237,7 +237,10 @@ fn run_human(
             return Ok(clear_mining(ctx, actor, prior));
         }
     };
-    if block_mining_spec(observed.block).hardness < 0.0 {
+    let mode = view.mining_mode(actor);
+    let slot = basis.inventory.selected;
+    let stack = basis.inventory.slots[usize::from(slot.get())].clone();
+    if !can_mine_block(observed.block, stack.item, mode) {
         return Ok(clear_mining(ctx, actor, prior));
     }
     let eye_in_water = submersion_state(
@@ -248,8 +251,6 @@ fn run_human(
         basis.eye_height,
     )?
     .eye_in_water;
-    let slot = basis.inventory.selected;
-    let stack = basis.inventory.slots[usize::from(slot.get())].clone();
     match step_mining(
         prior_swing,
         0,
@@ -260,6 +261,7 @@ fn run_human(
             tool_item: stack.item,
             on_ground: basis.on_ground,
             eye_in_water,
+            mode,
         },
     ) {
         MiningStepOutcome::Idle { .. } => Ok(clear_mining(ctx, actor, prior)),
@@ -283,7 +285,9 @@ fn run_human(
                     });
                 }
             };
-            ctx.check_charge_capacity()?;
+            if !mode.is_creative() {
+                ctx.check_charge_capacity()?;
+            }
             match ctx.transaction().try_mine(resolved) {
                 Ok(_) => {
                     if next_destroy_delay > 0 {
@@ -299,7 +303,9 @@ fn run_human(
                     } else {
                         ctx.set_mining_in_place(actor, None);
                     }
-                    ctx.note_charge(actor, crate::core::state::ActionKind::Mining)?;
+                    if !mode.is_creative() {
+                        ctx.note_charge(actor, crate::core::state::ActionKind::Mining)?;
+                    }
                     Ok(idle_report(1))
                 }
                 Err(RuleReject::Wire(RejectReason::DropCapacity)) => {

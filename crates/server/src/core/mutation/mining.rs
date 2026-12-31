@@ -110,16 +110,26 @@ fn resolve_mine_inner(
         return Ok(None);
     };
     let observed = resolve_punch_fire_target(view, basis.dimension, hit.observed, hit.face);
+    let mode = view.mining_mode(actor);
     let inventory = view
         .inventory(actor)
         .ok_or(MiningResolveFailure::Trusted(RuleReject::StaleObservation))?
         .clone();
     let held = &inventory.slots[usize::from(inventory.selected.get())];
+    if !domain::mining::can_destroy_block(held.item, mode) {
+        return Ok(None);
+    }
     let spec = block_mining_spec(observed.block);
-    if spec.hardness < 0.0 {
+    let breakable = match mode {
+        domain::mining::MiningMode::Survival => spec.hardness >= 0.0,
+        domain::mining::MiningMode::Creative => {
+            domain::mining::is_creative_breakable(observed.block)
+        }
+    };
+    if !breakable {
         return Err(MiningResolveFailure::Refused(RejectReason::ProtectedBlock));
     }
-    let harvestable = has_correct_tool_for_drops(observed.block, held.item);
+    let harvestable = !mode.is_creative() && has_correct_tool_for_drops(observed.block, held.item);
     let (writes, anchor) = mining_writes_checked(view, basis.dimension, observed)?;
     let mut stacks = Vec::new();
     let mut containers = Vec::new();
@@ -145,7 +155,7 @@ fn resolve_mine_inner(
             key: chunk_key(basis.dimension, observed.pos),
             record,
         });
-    } else {
+    } else if !mode.is_creative() {
         match block_drop(observed.block) {
             BlockDrop::ShortGrassSeeds => {
                 let seed = view
@@ -254,11 +264,16 @@ fn resolve_mine_inner(
             | BlockDrop::None => {}
         }
     }
-    let patch = wear_selected_tool(&inventory, observed.block)
-        .map(|after| {
-            InventoryPatch::try_new(actor, inventory, after).map_err(MiningResolveFailure::Trusted)
-        })
-        .transpose()?;
+    let patch = if mode.is_creative() {
+        None
+    } else {
+        wear_selected_tool(&inventory, observed.block)
+            .map(|after| {
+                InventoryPatch::try_new(actor, inventory, after)
+                    .map_err(MiningResolveFailure::Trusted)
+            })
+            .transpose()?
+    };
     let drops = if stacks.is_empty() {
         None
     } else {

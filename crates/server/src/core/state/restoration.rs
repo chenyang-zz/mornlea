@@ -31,6 +31,7 @@ impl AuthorityState {
             || !self.residents.inventories.is_empty()
             || !self.residents.runtimes.is_empty()
             || !self.residents.mining.is_empty()
+            || !self.residents.mining_modes.is_empty()
         {
             return Err(ServerError::InvalidInput {
                 field: "source_player_restoration",

@@ -386,6 +386,61 @@ fn confirmation_and_rejection_replay_preserve_confirmed_cooldown() {
 }
 
 #[test]
+fn creative_mining_mode_persists_through_replay_and_resets_with_epoch() {
+    use domain::mining::MiningMode;
+
+    let dimension = Dimension::OVERWORLD;
+    let target = BlockPos::new(5, 2, 0);
+    let world = mining_world(domain::blocks::BEDROCK);
+    let mut owner = owner(
+        &authority(1, 0, dimension, [0.5, 1.0, 0.5], [0.0; 3], true),
+        &world,
+    );
+    assert_eq!(owner.mining_mode(), MiningMode::Survival);
+
+    owner.set_mining_mode(MiningMode::Creative);
+    assert_eq!(owner.mining_mode(), MiningMode::Creative);
+    assert_eq!(
+        mine(&mut owner, &world, 1, true),
+        MiningFeedback::Broken { target }
+    );
+    assert_eq!(owner.predicted_mining(), MiningState::Cooldown(5));
+    assert_eq!(
+        mine(&mut owner, &world, 2, true),
+        MiningFeedback::Broken { target }
+    );
+    assert_eq!(owner.predicted_mining(), MiningState::Cooldown(4));
+
+    // Pending steps carry their own recorded mode across replay and rejection.
+    owner.set_mining_mode(MiningMode::Survival);
+    owner
+        .apply_world(
+            &key(2),
+            &authority(2, 0, dimension, [0.5, 1.0, 0.5], [0.0; 3], true),
+            &world,
+        )
+        .unwrap();
+    assert_eq!(owner.predicted_mining(), MiningState::Cooldown(4));
+    assert_eq!(
+        owner.projection().unwrap().mining_feedback(),
+        MiningFeedback::Broken { target }
+    );
+
+    owner.reject_world(2, &world, dimension).unwrap();
+    assert_eq!(owner.predicted_mining(), MiningState::Cooldown(5));
+    assert_eq!(
+        owner.projection().unwrap().mining_feedback(),
+        MiningFeedback::Broken { target }
+    );
+
+    owner.set_mining_mode(MiningMode::Creative);
+    owner
+        .reset_epoch(SessionEpoch::try_new(2).unwrap())
+        .unwrap();
+    assert_eq!(owner.mining_mode(), MiningMode::Survival);
+}
+
+#[test]
 fn projection_keeps_the_actual_authority_dimension() {
     for dimension in [Dimension::OVERWORLD, Dimension::DEPTHS] {
         let world = world(dimension, |_| 0);

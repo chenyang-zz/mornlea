@@ -1,25 +1,36 @@
 use super::*;
 use crate::blocks::{
-    ACACIA_LEAVES, ACACIA_LOG, ACACIA_PLANKS, ACACIA_SAPLING, ANVIL, BASALT, BIRCH_LEAVES,
-    BIRCH_LOG, BIRCH_PLANKS, BIRCH_SAPLING, BLOCK_ID_MAX, BLUE_ICE, BROWN_MUSHROOM, BlockId,
-    BlockState, CACTUS, CHIPPED_ANVIL, COBBLED_DEEPSLATE, COBBLESTONE, COPPER_ORE, CRYING_OBSIDIAN,
-    DAMAGED_ANVIL, DANDELION, DEEPSLATE, DEEPSLATE_COAL_ORE, DEEPSLATE_COPPER_ORE,
-    DEEPSLATE_DIAMOND_ORE, DEEPSLATE_GOLD_ORE, DEEPSLATE_IRON_ORE, DEEPSLATE_LAPIS_ORE,
-    DEEPSLATE_REDSTONE_ORE, DIAMOND_ORE, DRAGON_EGG, FERN, FIRE, GOLD_ORE, JACK_O_LANTERN,
-    JUNGLE_LEAVES, JUNGLE_LOG, JUNGLE_PLANKS, JUNGLE_SAPLING, LAPIS_ORE, LARGE_FERN_LOWER,
-    LARGE_FERN_UPPER, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE, LILY_OF_THE_VALLEY, MAGMA_BLOCK,
-    MELON, NETHERRACK, OBSIDIAN, POINTED_DRIPSTONE, PUMPKIN, RED_MUSHROOM, RED_SAND, REDSTONE_LAMP,
-    REDSTONE_ORE, REDSTONE_TORCH, SEA_LANTERN, SHROOMLIGHT, SOUL_CAMPFIRE, SOUL_FIRE, SOUL_LANTERN,
-    SOUL_SOIL, SOUL_TORCH, SPRUCE_LEAVES, SPRUCE_LOG, SPRUCE_PLANKS, SPRUCE_SAPLING, STONE,
-    SUGAR_CANE, TALL_GRASS_LOWER, TALL_GRASS_UPPER, TNT, WHITE_CONCRETE, WHITE_CONCRETE_POWDER,
-    state_of,
+    ACACIA_LEAVES, ACACIA_LOG, ACACIA_PLANKS, ACACIA_SAPLING, AIR, ANVIL, BARRIER, BASALT, BEDROCK,
+    BIRCH_LEAVES, BIRCH_LOG, BIRCH_PLANKS, BIRCH_SAPLING, BLOCK_ID_MAX, BLUE_ICE, BROWN_MUSHROOM,
+    BlockId, BlockState, CACTUS, CHIPPED_ANVIL, COAL_BLOCK, COAL_ORE, COBBLED_DEEPSLATE,
+    COBBLESTONE, COPPER_BLOCK, COPPER_ORE, CRYING_OBSIDIAN, DAMAGED_ANVIL, DANDELION, DEEPSLATE,
+    DEEPSLATE_COAL_ORE, DEEPSLATE_COPPER_ORE, DEEPSLATE_DIAMOND_ORE, DEEPSLATE_GOLD_ORE,
+    DEEPSLATE_IRON_ORE, DEEPSLATE_LAPIS_ORE, DEEPSLATE_REDSTONE_ORE, DIAMOND_BLOCK, DIAMOND_ORE,
+    DRAGON_EGG, ENCHANTING_TABLE, FERN, FIRE, FURNACE, GOLD_BLOCK, GOLD_ORE, IRON_BLOCK, IRON_ORE,
+    JACK_O_LANTERN, JUNGLE_LEAVES, JUNGLE_LOG, JUNGLE_PLANKS, JUNGLE_SAPLING, LAPIS_BLOCK,
+    LAPIS_ORE, LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE, LEAVES,
+    LILY_OF_THE_VALLEY, MAGMA_BLOCK, MELON, NETHERRACK, OBSIDIAN, POINTED_DRIPSTONE, PUMPKIN,
+    RED_MUSHROOM, RED_SAND, REDSTONE_BLOCK, REDSTONE_LAMP, REDSTONE_ORE, REDSTONE_TORCH, SANDSTONE,
+    SAPLING, SEA_LANTERN, SHORT_GRASS, SHROOMLIGHT, SNOW_BLOCK, SNOW_LAYER_1, SOUL_CAMPFIRE,
+    SOUL_FIRE, SOUL_LANTERN, SOUL_SOIL, SOUL_TORCH, SPRUCE_LEAVES, SPRUCE_LOG, SPRUCE_PLANKS,
+    SPRUCE_SAPLING, STONE, STONE_BRICK, SUGAR_CANE, TALL_GRASS_LOWER, TALL_GRASS_UPPER, TNT,
+    WATER_SOURCE, WHITE_CONCRETE, WHITE_CONCRETE_POWDER, WHITE_WOOL, WoodSpecies, state_of,
 };
 use crate::items::{
-    ITEM_BROKEN_BOW, ITEM_BROKEN_IRON_HOE, ITEM_BROKEN_IRON_PICKAXE, ITEM_BROKEN_IRON_SHOVEL,
-    ITEM_BROKEN_IRON_SWORD, ITEM_BROKEN_SHEARS, ITEM_BROKEN_STONE_HOE, ITEM_BROKEN_STONE_PICKAXE,
-    ITEM_BROKEN_STONE_SHOVEL, ITEM_BROKEN_STONE_SWORD, ITEM_BROKEN_WOODEN_SWORD, ITEM_IRON_HOE,
-    ITEM_IRON_PICKAXE, ITEM_IRON_SHOVEL, ITEM_NONE, ITEM_SHEARS, ITEM_STONE_HOE,
-    ITEM_STONE_PICKAXE, ITEM_STONE_SHOVEL, ITEM_WOODEN_SWORD,
+    ITEM_BROKEN_BOW, ITEM_BROKEN_DIAMOND_AXE, ITEM_BROKEN_DIAMOND_HOE, ITEM_BROKEN_DIAMOND_PICKAXE,
+    ITEM_BROKEN_DIAMOND_SHOVEL, ITEM_BROKEN_DIAMOND_SWORD, ITEM_BROKEN_GOLDEN_AXE,
+    ITEM_BROKEN_GOLDEN_HOE, ITEM_BROKEN_GOLDEN_PICKAXE, ITEM_BROKEN_GOLDEN_SHOVEL,
+    ITEM_BROKEN_GOLDEN_SWORD, ITEM_BROKEN_IRON_AXE, ITEM_BROKEN_IRON_HOE, ITEM_BROKEN_IRON_PICKAXE,
+    ITEM_BROKEN_IRON_SHOVEL, ITEM_BROKEN_IRON_SWORD, ITEM_BROKEN_SHEARS, ITEM_BROKEN_STONE_AXE,
+    ITEM_BROKEN_STONE_HOE, ITEM_BROKEN_STONE_PICKAXE, ITEM_BROKEN_STONE_SHOVEL,
+    ITEM_BROKEN_STONE_SWORD, ITEM_BROKEN_WOODEN_AXE, ITEM_BROKEN_WOODEN_HOE,
+    ITEM_BROKEN_WOODEN_PICKAXE, ITEM_BROKEN_WOODEN_SHOVEL, ITEM_BROKEN_WOODEN_SWORD,
+    ITEM_DIAMOND_AXE, ITEM_DIAMOND_HOE, ITEM_DIAMOND_PICKAXE, ITEM_DIAMOND_SHOVEL,
+    ITEM_DIAMOND_SWORD, ITEM_GOLDEN_AXE, ITEM_GOLDEN_PICKAXE, ITEM_GOLDEN_SHOVEL,
+    ITEM_GOLDEN_SWORD, ITEM_ID_MAX, ITEM_IRON_AXE, ITEM_IRON_HOE, ITEM_IRON_PICKAXE,
+    ITEM_IRON_SHOVEL, ITEM_IRON_SWORD, ITEM_NONE, ITEM_SHEARS, ITEM_STONE_AXE, ITEM_STONE_HOE,
+    ITEM_STONE_PICKAXE, ITEM_STONE_SHOVEL, ITEM_STONE_SWORD, ITEM_WOODEN_AXE, ITEM_WOODEN_PICKAXE,
+    ITEM_WOODEN_SHOVEL, ITEM_WOODEN_SWORD, broken_item_form,
 };
 use crate::locations::BlockPos;
 use crate::values::HotbarSlot;
@@ -39,6 +50,7 @@ fn ticks_to_break(block: u16, held: u16, eye_in_water: bool, on_ground: bool) ->
                 tool_item: held,
                 on_ground,
                 eye_in_water,
+                mode: MiningMode::Survival,
             },
         ) {
             MiningStepOutcome::InProgress(next) => swing = Some(next),
@@ -50,22 +62,38 @@ fn ticks_to_break(block: u16, held: u16, eye_in_water: bool, on_ground: bool) ->
 }
 
 #[test]
-fn starter_stone_and_cobblestone_allow_bare_hand_harvest() {
-    for (block, formula_ticks, loop_ticks) in [(STONE, 45, 45), (COBBLESTONE, 60, 61)] {
+fn stone_and_cobblestone_require_pickaxe_matching_horizon() {
+    let cases = [
+        (STONE, ITEM_NONE, 150, 151, false),
+        (STONE, ITEM_WOODEN_PICKAXE, 23, 23, true),
+        (STONE, ITEM_STONE_PICKAXE, 12, 12, true),
+        (STONE, ITEM_IRON_PICKAXE, 8, 8, true),
+        (STONE, ITEM_DIAMOND_PICKAXE, 6, 6, true),
+        (STONE, ITEM_GOLDEN_PICKAXE, 4, 4, true),
+        (COBBLESTONE, ITEM_NONE, 200, 201, false),
+        (COBBLESTONE, ITEM_WOODEN_PICKAXE, 30, 30, true),
+        (COBBLESTONE, ITEM_STONE_PICKAXE, 15, 15, true),
+        (COBBLESTONE, ITEM_IRON_PICKAXE, 10, 10, true),
+        (COBBLESTONE, ITEM_DIAMOND_PICKAXE, 8, 8, true),
+        (COBBLESTONE, ITEM_GOLDEN_PICKAXE, 5, 5, true),
+    ];
+    for (block, held, formula_ticks, loop_ticks, expected_harvest) in cases {
         let spec = block_mining_spec(block);
-        let harvestable = has_correct_tool_for_drops(block, ITEM_NONE);
+        let harvestable = has_correct_tool_for_drops(block, held);
         let delta = destroy_progress(
             spec.hardness,
             harvestable,
-            destroy_speed(tool_speed(block, ITEM_NONE), false, true),
+            destroy_speed(tool_speed(block, held), false, true),
         );
         assert_eq!(
             ((1.0_f32 / delta).ceil() as u32, harvestable),
-            (formula_ticks, true)
+            (formula_ticks, expected_harvest),
+            "formula mismatch block {block} held {held}"
         );
         assert_eq!(
-            ticks_to_break(block, ITEM_NONE, false, true),
-            (loop_ticks, true)
+            ticks_to_break(block, held, false, true),
+            (loop_ticks, expected_harvest),
+            "loop mismatch block {block} held {held}"
         );
     }
 }
@@ -192,7 +220,7 @@ fn horizon_ground_tick_counts_and_harvest_rules() {
         (CHIPPED_ANVIL, ITEM_STONE_PICKAXE, 38, 38, true),
         (DAMAGED_ANVIL, ITEM_IRON_PICKAXE, 25, 25, true),
         (DRAGON_EGG, ITEM_NONE, 90, 90, true),
-        (POINTED_DRIPSTONE, ITEM_NONE, 150, 151, false),
+        (POINTED_DRIPSTONE, ITEM_NONE, 45, 45, true),
         (POINTED_DRIPSTONE, ITEM_STONE_PICKAXE, 12, 12, true),
         (REDSTONE_TORCH, ITEM_NONE, 1, 1, true),
         (SOUL_TORCH, ITEM_NONE, 1, 1, true),
@@ -442,19 +470,44 @@ fn extended_block_states_inherit_block_id_mining_specs_and_predicates() {
 #[test]
 fn broken_tools_match_bare_hand_speed_drop_and_wear() {
     let broken_items = [
-        ITEM_BROKEN_STONE_PICKAXE,
-        ITEM_BROKEN_IRON_PICKAXE,
-        ITEM_BROKEN_STONE_HOE,
-        ITEM_BROKEN_IRON_HOE,
         ITEM_BROKEN_WOODEN_SWORD,
+        ITEM_BROKEN_WOODEN_PICKAXE,
+        ITEM_BROKEN_WOODEN_SHOVEL,
+        ITEM_BROKEN_WOODEN_AXE,
+        ITEM_BROKEN_WOODEN_HOE,
         ITEM_BROKEN_STONE_SWORD,
-        ITEM_BROKEN_IRON_SWORD,
-        ITEM_BROKEN_BOW,
+        ITEM_BROKEN_STONE_PICKAXE,
         ITEM_BROKEN_STONE_SHOVEL,
+        ITEM_BROKEN_STONE_AXE,
+        ITEM_BROKEN_STONE_HOE,
+        ITEM_BROKEN_IRON_SWORD,
+        ITEM_BROKEN_IRON_PICKAXE,
         ITEM_BROKEN_IRON_SHOVEL,
+        ITEM_BROKEN_IRON_AXE,
+        ITEM_BROKEN_IRON_HOE,
+        ITEM_BROKEN_GOLDEN_SWORD,
+        ITEM_BROKEN_GOLDEN_PICKAXE,
+        ITEM_BROKEN_GOLDEN_SHOVEL,
+        ITEM_BROKEN_GOLDEN_AXE,
+        ITEM_BROKEN_GOLDEN_HOE,
+        ITEM_BROKEN_DIAMOND_SWORD,
+        ITEM_BROKEN_DIAMOND_PICKAXE,
+        ITEM_BROKEN_DIAMOND_SHOVEL,
+        ITEM_BROKEN_DIAMOND_AXE,
+        ITEM_BROKEN_DIAMOND_HOE,
+        ITEM_BROKEN_BOW,
         ITEM_BROKEN_SHEARS,
     ];
+    let mut sorted_broken = broken_items;
+    sorted_broken.sort_unstable();
+    let catalog_broken: Vec<u16> = (0..ITEM_ID_MAX).filter_map(broken_item_form).collect();
+    assert_eq!(broken_items.len(), 27);
+    assert_eq!(catalog_broken.as_slice(), sorted_broken.as_slice());
     for item in broken_items {
+        assert!(
+            can_destroy_block_in_creative(item),
+            "broken item {item} must destroy blocks in creative"
+        );
         for block in 0..BLOCK_ID_MAX {
             assert_eq!(
                 tool_speed(block, item).to_bits(),
@@ -496,6 +549,7 @@ fn water_and_airborne_modifiers_preserve_progress_and_match_factor() {
             tool_item: ITEM_STONE_PICKAXE,
             on_ground: true,
             eye_in_water: false,
+            mode: MiningMode::Survival,
         },
     ) {
         MiningStepOutcome::InProgress(swing) => swing,
@@ -511,6 +565,7 @@ fn water_and_airborne_modifiers_preserve_progress_and_match_factor() {
             tool_item: ITEM_STONE_PICKAXE,
             on_ground: false,
             eye_in_water: true,
+            mode: MiningMode::Survival,
         },
     ) {
         MiningStepOutcome::InProgress(swing) => swing,
@@ -535,6 +590,7 @@ fn slot_switch_resets_and_delay_and_wear_follow_horizon() {
             tool_item: ITEM_STONE_PICKAXE,
             on_ground: true,
             eye_in_water: false,
+            mode: MiningMode::Survival,
         },
     ) {
         MiningStepOutcome::InProgress(swing) => swing,
@@ -550,6 +606,7 @@ fn slot_switch_resets_and_delay_and_wear_follow_horizon() {
             tool_item: ITEM_STONE_PICKAXE,
             on_ground: true,
             eye_in_water: false,
+            mode: MiningMode::Survival,
         },
     ) {
         MiningStepOutcome::InProgress(swing) => swing,
@@ -567,6 +624,7 @@ fn slot_switch_resets_and_delay_and_wear_follow_horizon() {
             tool_item: ITEM_STONE_PICKAXE,
             on_ground: true,
             eye_in_water: false,
+            mode: MiningMode::Survival,
         },
     );
     assert!(matches!(
@@ -593,6 +651,7 @@ fn slot_switch_resets_and_delay_and_wear_follow_horizon() {
                 tool_item: ITEM_STONE_PICKAXE,
                 on_ground: true,
                 eye_in_water: false,
+                mode: MiningMode::Survival,
             },
         ),
         MiningStepOutcome::Idle { destroy_delay: 4 }
@@ -608,10 +667,391 @@ fn slot_switch_resets_and_delay_and_wear_follow_horizon() {
                 tool_item: ITEM_STONE_PICKAXE,
                 on_ground: true,
                 eye_in_water: false,
+                mode: MiningMode::Survival,
             },
         ),
         MiningStepOutcome::Idle { destroy_delay: 0 }
     );
+}
+
+#[test]
+fn axe_speed_table_covers_all_axe_mineable_blocks() {
+    let expected = [
+        BlockId::Chest,
+        BlockId::OakLog,
+        BlockId::OakPlanks,
+        BlockId::Workbench,
+        BlockId::Door,
+        BlockId::BirchLog,
+        BlockId::SpruceLog,
+        BlockId::JungleLog,
+        BlockId::AcaciaLog,
+        BlockId::BirchPlanks,
+        BlockId::SprucePlanks,
+        BlockId::JunglePlanks,
+        BlockId::AcaciaPlanks,
+        BlockId::Pumpkin,
+        BlockId::Melon,
+        BlockId::OakStairs,
+        BlockId::OakSlab,
+        BlockId::OakFence,
+        BlockId::OakFenceGate,
+        BlockId::OakTrapdoor,
+        BlockId::Ladder,
+        BlockId::Bookshelf,
+        BlockId::Campfire,
+        BlockId::Barrel,
+        BlockId::Composter,
+        BlockId::OakSign,
+        BlockId::OakWallSign,
+        BlockId::JackOLantern,
+        BlockId::SoulCampfire,
+    ];
+    let actual: Vec<BlockId> = BlockId::ALL
+        .into_iter()
+        .filter(|id| block_mining_spec(id.default_state_id()).preferred_tool == ToolKind::Axe)
+        .collect();
+    assert_eq!(actual.len(), 29);
+    assert_eq!(actual.as_slice(), expected.as_slice());
+
+    let axes = [
+        (ITEM_WOODEN_AXE, 2.0_f32),
+        (ITEM_STONE_AXE, 4.0_f32),
+        (ITEM_IRON_AXE, 6.0_f32),
+        (ITEM_DIAMOND_AXE, 8.0_f32),
+        (ITEM_GOLDEN_AXE, 12.0_f32),
+    ];
+    for block_id in expected {
+        let block = block_id.default_state_id();
+        assert_eq!(tool_speed(block, ITEM_NONE), 1.0);
+        for (axe, speed) in axes {
+            assert_eq!(
+                tool_speed(block, axe),
+                speed,
+                "axe {axe} speed mismatch on {block_id:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn pumpkin_jack_o_lantern_and_melon_get_sword_speedup_and_wear() {
+    let swords = [
+        ITEM_WOODEN_SWORD,
+        ITEM_STONE_SWORD,
+        ITEM_IRON_SWORD,
+        ITEM_GOLDEN_SWORD,
+        ITEM_DIAMOND_SWORD,
+    ];
+    for block in [PUMPKIN, JACK_O_LANTERN, MELON] {
+        for sword in swords {
+            assert_eq!(tool_speed(block, sword), 1.5);
+            assert_eq!(ticks_to_break(block, sword, false, true), (20, true));
+            assert_eq!(mining_tool_wear(block, sword), 2);
+        }
+    }
+}
+
+#[test]
+fn shears_instant_break_all_leaves_and_apply_horizon_wear() {
+    let slot = HotbarSlot::new(0).unwrap();
+    let target = BlockPos::new(1, 64, 1);
+    for species in WoodSpecies::ALL {
+        let leaves = species.leaves_block().default_state_id();
+        assert_eq!(tool_speed(leaves, ITEM_SHEARS), 15.0);
+        assert_eq!(mining_tool_wear(leaves, ITEM_SHEARS), 1);
+        let outcome = step_mining(
+            None,
+            0,
+            MiningStepInput {
+                active: true,
+                target: Some((target, leaves)),
+                tool_slot: slot,
+                tool_item: ITEM_SHEARS,
+                on_ground: true,
+                eye_in_water: false,
+                mode: MiningMode::Survival,
+            },
+        );
+        match outcome {
+            MiningStepOutcome::Completed {
+                swing,
+                next_destroy_delay,
+            } => {
+                assert_eq!(swing.ticks, 1);
+                assert!(swing.harvestable);
+                assert_eq!(next_destroy_delay, 0);
+            }
+            other => panic!("expected 1-tick shear completion on {species:?}, got {other:?}"),
+        }
+    }
+
+    for worn in [
+        SHORT_GRASS,
+        FERN,
+        TALL_GRASS_LOWER,
+        LARGE_FERN_LOWER,
+        LEAVES,
+        WHITE_WOOL,
+        SAPLING,
+    ] {
+        assert_eq!(
+            mining_tool_wear(worn, ITEM_SHEARS),
+            1,
+            "expected shears wear 1 on block {worn}"
+        );
+    }
+    for unworn in [
+        FIRE,
+        SOUL_FIRE,
+        AIR,
+        BEDROCK,
+        BARRIER,
+        WATER_SOURCE,
+        LAVA_SOURCE,
+    ] {
+        assert_eq!(
+            mining_tool_wear(unworn, ITEM_SHEARS),
+            0,
+            "expected shears wear 0 on block {unworn}"
+        );
+    }
+}
+
+#[test]
+fn material_tier_gating_matrix_matches_horizon() {
+    let pickaxes = [
+        ITEM_NONE,
+        ITEM_WOODEN_PICKAXE,
+        ITEM_GOLDEN_PICKAXE,
+        ITEM_STONE_PICKAXE,
+        ITEM_IRON_PICKAXE,
+        ITEM_DIAMOND_PICKAXE,
+    ];
+    let pickaxe_rows: &[(&[u16], [bool; 6])] = &[
+        (
+            &[
+                STONE,
+                COBBLESTONE,
+                COAL_ORE,
+                FURNACE,
+                NETHERRACK,
+                REDSTONE_BLOCK,
+                STONE_BRICK,
+                DEEPSLATE,
+                SANDSTONE,
+                COAL_BLOCK,
+                ENCHANTING_TABLE,
+                ANVIL,
+                MAGMA_BLOCK,
+            ],
+            [false, true, true, true, true, true],
+        ),
+        (
+            &[
+                IRON_ORE,
+                IRON_BLOCK,
+                COPPER_ORE,
+                COPPER_BLOCK,
+                LAPIS_ORE,
+                LAPIS_BLOCK,
+                DEEPSLATE_IRON_ORE,
+                DEEPSLATE_COPPER_ORE,
+                DEEPSLATE_LAPIS_ORE,
+            ],
+            [false, false, false, true, true, true],
+        ),
+        (
+            &[
+                GOLD_ORE,
+                GOLD_BLOCK,
+                REDSTONE_ORE,
+                DIAMOND_ORE,
+                DIAMOND_BLOCK,
+                DEEPSLATE_GOLD_ORE,
+                DEEPSLATE_REDSTONE_ORE,
+                DEEPSLATE_DIAMOND_ORE,
+            ],
+            [false, false, false, false, true, true],
+        ),
+        (
+            &[OBSIDIAN, CRYING_OBSIDIAN],
+            [false, false, false, false, false, true],
+        ),
+    ];
+    for (blocks, expected) in pickaxe_rows {
+        for &block in *blocks {
+            assert_eq!(tool_speed(block, ITEM_GOLDEN_PICKAXE), 12.0);
+            for (tool, expect) in pickaxes.into_iter().zip(*expected) {
+                assert_eq!(
+                    has_correct_tool_for_drops(block, tool),
+                    expect,
+                    "tier gating mismatch block {block} tool {tool}"
+                );
+            }
+        }
+    }
+
+    for wrong_tool in [
+        ITEM_DIAMOND_SHOVEL,
+        ITEM_DIAMOND_AXE,
+        ITEM_DIAMOND_HOE,
+        ITEM_SHEARS,
+        ITEM_DIAMOND_SWORD,
+    ] {
+        assert!(!has_correct_tool_for_drops(STONE, wrong_tool));
+    }
+
+    let shovels = [
+        (ITEM_WOODEN_SHOVEL, 2.0_f32),
+        (ITEM_GOLDEN_SHOVEL, 12.0_f32),
+        (ITEM_STONE_SHOVEL, 4.0_f32),
+        (ITEM_IRON_SHOVEL, 6.0_f32),
+        (ITEM_DIAMOND_SHOVEL, 8.0_f32),
+    ];
+    for block in [SNOW_BLOCK, SNOW_LAYER_1] {
+        assert!(!has_correct_tool_for_drops(block, ITEM_NONE));
+        assert!(!has_correct_tool_for_drops(block, ITEM_DIAMOND_PICKAXE));
+        for (shovel, speed) in shovels {
+            assert!(has_correct_tool_for_drops(block, shovel));
+            assert_eq!(tool_speed(block, shovel), speed);
+        }
+    }
+}
+
+#[test]
+fn creative_mode_instant_breaks_and_enforces_sword_veto() {
+    let slot = HotbarSlot::new(0).unwrap();
+    let target = BlockPos::new(2, 64, 3);
+    for block in [STONE, OBSIDIAN, BEDROCK, BARRIER, TORCH_STANDING] {
+        for (on_ground, eye_in_water) in [(true, false), (false, true)] {
+            let outcome = step_mining(
+                None,
+                0,
+                MiningStepInput {
+                    active: true,
+                    target: Some((target, block)),
+                    tool_slot: slot,
+                    tool_item: ITEM_NONE,
+                    on_ground,
+                    eye_in_water,
+                    mode: MiningMode::Creative,
+                },
+            );
+            assert_eq!(
+                outcome,
+                MiningStepOutcome::Completed {
+                    swing: MiningSwing {
+                        key: MiningKey {
+                            target,
+                            block,
+                            tool_slot: slot,
+                            tool_item: ITEM_NONE,
+                        },
+                        progress: 1.0,
+                        last_delta: 1.0,
+                        harvestable: false,
+                        ticks: 1,
+                    },
+                    next_destroy_delay: MINING_DESTROY_DELAY,
+                }
+            );
+        }
+        assert!(is_creative_breakable(block));
+        assert!(can_mine_block(block, ITEM_NONE, MiningMode::Creative));
+    }
+
+    for unbreakable in [AIR, WATER_SOURCE, LAVA_SOURCE, BLOCK_ID_MAX] {
+        assert!(!is_creative_breakable(unbreakable));
+        assert!(!can_mine_block(
+            unbreakable,
+            ITEM_NONE,
+            MiningMode::Creative
+        ));
+        assert!(!can_mine_block(
+            unbreakable,
+            ITEM_NONE,
+            MiningMode::Survival
+        ));
+        assert_eq!(
+            step_mining(
+                None,
+                0,
+                MiningStepInput {
+                    active: true,
+                    target: Some((target, unbreakable)),
+                    tool_slot: slot,
+                    tool_item: ITEM_NONE,
+                    on_ground: true,
+                    eye_in_water: false,
+                    mode: MiningMode::Creative,
+                },
+            ),
+            MiningStepOutcome::Idle { destroy_delay: 0 }
+        );
+    }
+
+    for sword in [
+        ITEM_WOODEN_SWORD,
+        ITEM_STONE_SWORD,
+        ITEM_IRON_SWORD,
+        ITEM_GOLDEN_SWORD,
+        ITEM_DIAMOND_SWORD,
+    ] {
+        assert!(!can_destroy_block_in_creative(sword));
+        assert!(!can_destroy_block(sword, MiningMode::Creative));
+        assert!(can_destroy_block(sword, MiningMode::Survival));
+        assert!(!can_mine_block(STONE, sword, MiningMode::Creative));
+        assert!(can_mine_block(STONE, sword, MiningMode::Survival));
+        assert!(!can_mine_block(BEDROCK, sword, MiningMode::Survival));
+        assert_eq!(
+            step_mining(
+                None,
+                0,
+                MiningStepInput {
+                    active: true,
+                    target: Some((target, STONE)),
+                    tool_slot: slot,
+                    tool_item: sword,
+                    on_ground: true,
+                    eye_in_water: false,
+                    mode: MiningMode::Creative,
+                },
+            ),
+            MiningStepOutcome::Idle { destroy_delay: 0 }
+        );
+    }
+
+    for broken_sword in [
+        ITEM_BROKEN_WOODEN_SWORD,
+        ITEM_BROKEN_STONE_SWORD,
+        ITEM_BROKEN_IRON_SWORD,
+        ITEM_BROKEN_GOLDEN_SWORD,
+        ITEM_BROKEN_DIAMOND_SWORD,
+    ] {
+        assert!(can_destroy_block_in_creative(broken_sword));
+        assert!(can_mine_block(BEDROCK, broken_sword, MiningMode::Creative));
+        assert!(!can_mine_block(BEDROCK, broken_sword, MiningMode::Survival));
+        assert!(matches!(
+            step_mining(
+                None,
+                0,
+                MiningStepInput {
+                    active: true,
+                    target: Some((target, BEDROCK)),
+                    tool_slot: slot,
+                    tool_item: broken_sword,
+                    on_ground: true,
+                    eye_in_water: false,
+                    mode: MiningMode::Creative,
+                },
+            ),
+            MiningStepOutcome::Completed {
+                next_destroy_delay: MINING_DESTROY_DELAY,
+                ..
+            }
+        ));
+    }
 }
 
 #[test]

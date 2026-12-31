@@ -57,6 +57,14 @@ impl<'a> TickContext<'a> {
         self.mining.insert(progress.actor, progress);
     }
 
+    pub fn set_mining_mode(&mut self, session: SessionKey, mode: domain::mining::MiningMode) {
+        if mode.is_creative() {
+            self.mining_modes.insert(session, mode);
+        } else {
+            self.mining_modes.remove(&session);
+        }
+    }
+
     pub fn preload_companion_action(&mut self, action: CompanionActionEnvelope) {
         self.companions.push(action);
     }

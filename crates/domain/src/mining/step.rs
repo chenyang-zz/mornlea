@@ -3,8 +3,22 @@ use crate::values::HotbarSlot;
 
 use super::MINING_DESTROY_DELAY;
 use super::table::{
-    block_mining_spec, destroy_progress, destroy_speed, has_correct_tool_for_drops, tool_speed,
+    block_mining_spec, can_destroy_block, destroy_progress, destroy_speed,
+    has_correct_tool_for_drops, is_creative_breakable, tool_speed,
 };
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum MiningMode {
+    #[default]
+    Survival,
+    Creative,
+}
+
+impl MiningMode {
+    pub const fn is_creative(self) -> bool {
+        matches!(self, Self::Creative)
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MiningKey {
@@ -31,6 +45,7 @@ pub struct MiningStepInput {
     pub tool_item: u16,
     pub on_ground: bool,
     pub eye_in_water: bool,
+    pub mode: MiningMode,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -58,9 +73,33 @@ pub fn step_mining(
             destroy_delay: destroy_delay - 1,
         };
     }
+    if !can_destroy_block(input.tool_item, input.mode) {
+        return MiningStepOutcome::Idle { destroy_delay: 0 };
+    }
     let Some((target, block)) = input.target else {
         return MiningStepOutcome::Idle { destroy_delay: 0 };
     };
+    if input.mode.is_creative() {
+        if !is_creative_breakable(block) {
+            return MiningStepOutcome::Idle { destroy_delay: 0 };
+        }
+        let swing = MiningSwing {
+            key: MiningKey {
+                target,
+                block,
+                tool_slot: input.tool_slot,
+                tool_item: input.tool_item,
+            },
+            progress: 1.0,
+            last_delta: 1.0,
+            harvestable: false,
+            ticks: 1,
+        };
+        return MiningStepOutcome::Completed {
+            swing,
+            next_destroy_delay: MINING_DESTROY_DELAY,
+        };
+    }
     let spec = block_mining_spec(block);
     if spec.hardness < 0.0 {
         return MiningStepOutcome::Idle { destroy_delay: 0 };

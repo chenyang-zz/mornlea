@@ -19,6 +19,7 @@ pub struct ResidentTickState {
     pub environment: Option<EnvironmentState>,
     pub sleep_record: Option<SleepState>,
     pub sleeping: BTreeSet<SessionKey>,
+    pub mining_modes: BTreeMap<SessionKey, domain::mining::MiningMode>,
     pub blocks: ChunkBlockObservations,
     pub(super) ready: BTreeMap<ChunkKey, ReadyChunk>,
     pub(super) light: ServerLightField,
@@ -158,6 +159,14 @@ impl AuthorityState {
         self.residents.ready.get(&key)?.biome(pos)
     }
 
+    pub fn set_mining_mode(&mut self, session: SessionKey, mode: domain::mining::MiningMode) {
+        if mode.is_creative() {
+            self.residents.mining_modes.insert(session, mode);
+        } else {
+            self.residents.mining_modes.remove(&session);
+        }
+    }
+
     /// Cloned resident tick state for inspection and replay assertions.
     pub fn residents(&self) -> ResidentTickState {
         self.residents.clone()
@@ -198,6 +207,7 @@ impl AuthorityState {
             actors: &self.residents.actors,
             runtimes: &self.residents.runtimes,
             mining: &self.residents.mining,
+            mining_modes: &self.residents.mining_modes,
             pre_step: &SETTLED_PRE_STEP,
             environment: self.residents.environment.as_ref(),
             containers: &self.residents.containers,

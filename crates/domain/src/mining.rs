@@ -3,10 +3,13 @@ mod table;
 #[cfg(test)]
 mod tests;
 
-pub use step::{MiningKey, MiningStepInput, MiningStepOutcome, MiningSwing, step_mining};
+pub use step::{
+    MiningKey, MiningMode, MiningStepInput, MiningStepOutcome, MiningSwing, step_mining,
+};
 pub use table::{
-    BlockMiningSpec, ToolKind, ToolTier, block_mining_spec, crack_stage, destroy_progress,
-    destroy_speed, has_correct_tool_for_drops, mining_tool_wear, tool_speed,
+    BlockMiningSpec, ToolKind, ToolTier, block_mining_spec, can_destroy_block,
+    can_destroy_block_in_creative, can_mine_block, crack_stage, destroy_progress, destroy_speed,
+    has_correct_tool_for_drops, is_creative_breakable, mining_tool_wear, tool_speed,
 };
 
 pub use crate::blocks::{
