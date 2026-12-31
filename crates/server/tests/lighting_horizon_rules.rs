@@ -1247,9 +1247,10 @@ fn luminous_placement_orientation_support_drops_and_mining_drops() {
             vec![stack(ITEM_MAGMA_BLOCK, 1)],
         ),
         (CRYING_OBSIDIAN, ITEM_STONE_PICKAXE, Vec::new()),
+        (CRYING_OBSIDIAN, ITEM_IRON_PICKAXE, Vec::new()),
         (
             CRYING_OBSIDIAN,
-            ITEM_IRON_PICKAXE,
+            ITEM_DIAMOND_PICKAXE,
             vec![stack(ITEM_CRYING_OBSIDIAN, 1)],
         ),
     ];

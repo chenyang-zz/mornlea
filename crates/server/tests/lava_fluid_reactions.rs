@@ -7,8 +7,8 @@ use domain::blocks::{
     state_of,
 };
 use domain::items::{
-    ITEM_BASALT, ITEM_BLUE_ICE, ITEM_EMPTY_BUCKET, ITEM_IRON_PICKAXE, ITEM_LAVA_BUCKET,
-    ITEM_OBSIDIAN, ITEM_SOUL_SOIL, ITEM_STONE_PICKAXE,
+    ITEM_BASALT, ITEM_BLUE_ICE, ITEM_DIAMOND_PICKAXE, ITEM_EMPTY_BUCKET, ITEM_IRON_PICKAXE,
+    ITEM_LAVA_BUCKET, ITEM_OBSIDIAN, ITEM_SOUL_SOIL, ITEM_STONE_PICKAXE,
 };
 use domain::{
     BlockPos, ChatIntent, ChunkPos, Command, CommandEnvelope, CommandEnvelopeParts, CommandText,
@@ -1042,7 +1042,8 @@ fn give_commands_basalt_axis_placement_and_new_block_mining_drops() {
     let mine_control = primary_control(look_east);
     for (block, tool, expected_drop) in [
         (OBSIDIAN, ITEM_STONE_PICKAXE, None),
-        (OBSIDIAN, ITEM_IRON_PICKAXE, Some(ITEM_OBSIDIAN)),
+        (OBSIDIAN, ITEM_IRON_PICKAXE, None),
+        (OBSIDIAN, ITEM_DIAMOND_PICKAXE, Some(ITEM_OBSIDIAN)),
         (BASALT, ITEM_STONE_PICKAXE, Some(ITEM_BASALT)),
         (SOUL_SOIL, ITEM_EMPTY_BUCKET, Some(ITEM_SOUL_SOIL)),
         (BLUE_ICE, ITEM_IRON_PICKAXE, None),

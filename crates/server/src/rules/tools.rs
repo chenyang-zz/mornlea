@@ -1,5 +1,5 @@
 use domain::items::{
-    ITEM_BONE_MEAL, ITEM_BROKEN_IRON_HOE, ITEM_BROKEN_STONE_HOE, ITEM_IRON_HOE, ITEM_STONE_HOE,
+    ITEM_BONE_MEAL, ITEM_EMPTY_BUCKET, ITEM_MILK_BUCKET, broken_item_form, is_intact_hoe,
 };
 use domain::{
     BlockPos, Command, CommandEnvelope, Event, EventRecipient, LookAngles, PlacementSuccess,
@@ -121,6 +121,66 @@ fn selected(
     Ok((inventory, index, stack))
 }
 
+fn try_milk_cow(
+    view: &AuthorityReadView<'_>,
+    actor: ActorKey,
+    look: LookAngles,
+) -> Result<bool, ToolFailure> {
+    let record = view
+        .actor(actor)
+        .filter(|record| record.lifecycle == ActorLifecycle::Active)
+        .ok_or(ToolFailure::Refused(RejectReason::PlayerNotReady))?;
+    let dimension = record.dimension;
+    let tunables = view
+        .environment()
+        .ok_or_else(|| trusted("tool environment"))?
+        .tunables;
+    let pos = record.motion.position().get();
+    let origin = [
+        pos[0],
+        pos[1] + crate::core::actor_motion::actor_eye_height(view, actor, tunables.eye_height()),
+        pos[2],
+    ];
+    let dir = crate::core::interaction::look_direction(look.yaw(), look.pitch());
+    let reach = tunables.interaction_reach();
+    let cow = crate::rules::mobs::COW_PROFILE;
+    let mut best_dist: Option<f32> = None;
+    for candidate in view.actors() {
+        if candidate.lifecycle != ActorLifecycle::Active
+            || candidate.dimension != dimension
+            || candidate.survival.health() == 0
+        {
+            continue;
+        }
+        let crate::core::contracts::ActorBody::Passive(body) = &candidate.body else {
+            continue;
+        };
+        if crate::rules::mobs::PassiveKind::from_wire(body.kind)
+            != Some(crate::rules::mobs::PassiveKind::Cow)
+        {
+            continue;
+        }
+        if let Some(dist) = domain::combat::ray_hits_aabb_within(
+            origin,
+            dir,
+            candidate.motion.position().get(),
+            cow.width * 0.5,
+            cow.height,
+            reach,
+        ) && best_dist.is_none_or(|prev| dist < prev)
+        {
+            best_dist = Some(dist);
+        }
+    }
+    let Some(cow_dist) = best_dist else {
+        return Ok(false);
+    };
+    let Some(block_dist) = ray::cast_block_distance(view, dimension, origin, dir, reach)? else {
+        return Ok(true);
+    };
+    Ok(block_dist >= f64::from(cow_dist))
+}
+
 fn prepare_tool(
     ctx: &TickContext<'_>,
     actor: ActorKey,
@@ -131,12 +191,41 @@ fn prepare_tool(
     let base = ctx.read();
     let view = base.with_observation_trace(&trace);
     let result = (|| {
-        let (dimension, hit) = cast_ray(&view, actor, look, fluid_mode)?;
         let (inventory, index, stack) = selected(&view, actor)?;
         if crate::rules::cooldowns::is_storage_stack_on_cooldown(&view, actor, &stack) {
             return Err(ToolFailure::Refused(RejectReason::InvalidInput));
         }
         let used_stack = stack.clone();
+        if matches!(command, Command::CollectWater(_))
+            && stack.item == ITEM_EMPTY_BUCKET
+            && stack.count == 1
+            && try_milk_cow(&view, actor, look)?
+        {
+            let mut after = inventory.clone();
+            after.slots[index] =
+                ItemStack::with_components(ITEM_MILK_BUCKET, 1, 0, stack.components);
+            let patch = InventoryPatch::try_new(actor, inventory, after)
+                .map_err(|_| trusted("tool preparation"))?;
+            let read_basis = view
+                .mutation_basis(actor, &trace.borrow())
+                .map_err(|_| trusted("tool preparation"))?;
+            return Ok(ToolPrepared {
+                txn: BlockTxn {
+                    producer: MutationProducer::Actor(actor),
+                    tick: ctx.read().tick(),
+                    read_basis: Some(read_basis),
+                    writes: Vec::new(),
+                    inventory: Some(patch),
+                    containers: Vec::new(),
+                    drops: None,
+                    mining: None,
+                },
+                used_stack,
+                till: false,
+                bucket: true,
+            });
+        }
+        let (dimension, hit) = cast_ray(&view, actor, look, fluid_mode)?;
         let invalid = || ToolFailure::Refused(RejectReason::InvalidBlock);
         let (writes, next_stack, bucket, till) = match command {
             Command::TillSoil(_) => {
@@ -157,15 +246,10 @@ fn prepare_tool(
                 if above != AIR {
                     return Err(ToolFailure::Refused(RejectReason::Occupied));
                 }
-                let broken = match stack.item {
-                    ITEM_STONE_HOE if stack.count == 1 && stack.durability > 0 => {
-                        ITEM_BROKEN_STONE_HOE
-                    }
-                    ITEM_IRON_HOE if stack.count == 1 && stack.durability > 0 => {
-                        ITEM_BROKEN_IRON_HOE
-                    }
-                    _ => return Err(invalid()),
-                };
+                if !is_intact_hoe(stack.item) || stack.count != 1 || stack.durability == 0 {
+                    return Err(invalid());
+                }
+                let broken = broken_item_form(stack.item).ok_or_else(invalid)?;
                 let next = if stack.durability == 1 {
                     ItemStack::plain(broken, 1, 0)
                 } else {

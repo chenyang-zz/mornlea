@@ -40,7 +40,7 @@ const fn ring(edge: u16, item: u16) -> RecipePattern {
     )
 }
 
-const fn pickaxe(head: u16, item: u16, durability: u16) -> RecipePattern {
+pub(super) const fn pickaxe(head: u16, item: u16, durability: u16) -> RecipePattern {
     shaped(
         3,
         3,
@@ -52,7 +52,7 @@ const fn pickaxe(head: u16, item: u16, durability: u16) -> RecipePattern {
     )
 }
 
-const fn hoe(head: u16, item: u16, durability: u16) -> RecipePattern {
+pub(super) const fn hoe(head: u16, item: u16, durability: u16) -> RecipePattern {
     shaped(
         2,
         3,
@@ -64,7 +64,7 @@ const fn hoe(head: u16, item: u16, durability: u16) -> RecipePattern {
     )
 }
 
-const fn sword(blade: u16, item: u16, durability: u16) -> RecipePattern {
+pub(super) const fn sword(blade: u16, item: u16, durability: u16) -> RecipePattern {
     shaped(
         1,
         3,
@@ -76,7 +76,7 @@ const fn sword(blade: u16, item: u16, durability: u16) -> RecipePattern {
     )
 }
 
-const fn shovel(head: u16, item: u16, durability: u16) -> RecipePattern {
+pub(super) const fn shovel(head: u16, item: u16, durability: u16) -> RecipePattern {
     shaped(
         1,
         3,
@@ -417,7 +417,8 @@ const BASE_RECIPES: [RecipePattern; 48] = [
 
 const TOTAL_RECIPES: usize = BASE_RECIPES.len()
     + super::recipes_arch::ARCH_RECIPES.len()
-    + super::recipes_survival::SURVIVAL_RECIPE_COUNT;
+    + super::recipes_survival::SURVIVAL_RECIPE_COUNT
+    + super::recipes_equipment::EQUIPMENT_RECIPES.len();
 
 const fn merge_recipes() -> [RecipePattern; TOTAL_RECIPES] {
     let mut out = [super::recipes_arch::empty_recipe(); TOTAL_RECIPES];
@@ -437,6 +438,12 @@ const fn merge_recipes() -> [RecipePattern; TOTAL_RECIPES] {
     while k < super::recipes_survival::SURVIVAL_RECIPES.len() {
         out[survival_offset + k] = super::recipes_survival::SURVIVAL_RECIPES[k];
         k += 1;
+    }
+    let equip_offset = survival_offset + super::recipes_survival::SURVIVAL_RECIPES.len();
+    let mut m = 0;
+    while m < super::recipes_equipment::EQUIPMENT_RECIPES.len() {
+        out[equip_offset + m] = super::recipes_equipment::EQUIPMENT_RECIPES[m];
+        m += 1;
     }
     out
 }

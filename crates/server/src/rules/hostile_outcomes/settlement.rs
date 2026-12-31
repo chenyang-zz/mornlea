@@ -75,13 +75,19 @@ pub fn settle_frame(
     for intent in &frame.intents {
         let attacker = &frame.actors[intent.attacker];
         let victim = &frame.actors[intent.victim];
-        if settle_intent(ctx, frame.difficulty, attacker, victim, intent)? {
-            applied += 1;
-            if let ActorKey::Player(key) = victim.key {
-                damaged_players.push(key);
+        match settle_intent(ctx, frame.difficulty, attacker, victim, intent)? {
+            blocked::IntentSettlement::Damaged => {
+                applied += 1;
+                if let ActorKey::Player(key) = victim.key {
+                    damaged_players.push(key);
+                }
             }
-        } else {
-            rejected += 1;
+            blocked::IntentSettlement::Blocked => {
+                applied += 1;
+            }
+            blocked::IntentSettlement::Rejected => {
+                rejected += 1;
+            }
         }
     }
     Ok(CombatOutcome {
@@ -101,29 +107,30 @@ pub(super) fn settle_intent(
     frozen_attacker: &FrozenActor,
     frozen_victim: &FrozenActor,
     intent: &Intent,
-) -> Result<bool, ServerError> {
+) -> Result<blocked::IntentSettlement, ServerError> {
+    use blocked::IntentSettlement;
     let view = ctx.read();
     let Some(mut attacker) = view.actor(frozen_attacker.key).cloned() else {
-        return Ok(false);
+        return Ok(IntentSettlement::Rejected);
     };
     let Some(mut victim) = view.actor(frozen_victim.key).cloned() else {
-        return Ok(false);
+        return Ok(IntentSettlement::Rejected);
     };
     if !same_body_identity(&attacker.body, frozen_attacker.body_identity)
         || !same_body_identity(&victim.body, frozen_victim.body_identity)
     {
-        return Ok(false);
+        return Ok(IntentSettlement::Rejected);
     }
     if attacker.dimension != frozen_attacker.dimension
         || victim.dimension != frozen_victim.dimension
         || attacker.dimension != victim.dimension
     {
-        return Ok(false);
+        return Ok(IntentSettlement::Rejected);
     }
     if matches!(attacker.key, ActorKey::Player(_)) && attacker.lifecycle != ActorLifecycle::Active
         || matches!(victim.key, ActorKey::Player(_)) && victim.lifecycle != ActorLifecycle::Active
     {
-        return Ok(false);
+        return Ok(IntentSettlement::Rejected);
     }
     if !matches!(
         (&attacker.body, attacker.key),
@@ -134,14 +141,14 @@ pub(super) fn settle_intent(
             | (ActorBody::Hostile(_), ActorKey::Hostile(_))
             | (ActorBody::Passive(_), ActorKey::Passive(_))
     ) {
-        return Ok(false);
+        return Ok(IntentSettlement::Rejected);
     }
 
     let mut attacker_runtime = None;
     let mut attacker_inventory = None;
     if intent.player_attack {
         let Some(inventory) = view.inventory(attacker.key).cloned() else {
-            return Ok(false);
+            return Ok(IntentSettlement::Rejected);
         };
         let slot = usize::from(inventory.selected.get());
         let stack = &inventory.slots[slot];
@@ -149,10 +156,10 @@ pub(super) fn settle_intent(
             || stack.item != frozen_attacker.selected.item
             || stack.count != frozen_attacker.selected.count
         {
-            return Ok(false);
+            return Ok(IntentSettlement::Rejected);
         }
         let Some(runtime) = view.runtime(attacker.key).cloned() else {
-            return Ok(false);
+            return Ok(IntentSettlement::Rejected);
         };
         attacker_runtime = Some(runtime);
         attacker_inventory = Some(inventory);
@@ -162,11 +169,11 @@ pub(super) fn settle_intent(
         ActorKey::Player(_) => CombatTarget::Player,
         ActorKey::Hostile(_) => CombatTarget::Hostile,
         ActorKey::Passive(_) => CombatTarget::Passive,
-        ActorKey::Companion(_) => return Ok(false),
+        ActorKey::Companion(_) => return Ok(IntentSettlement::Rejected),
     };
 
     let Some(mut victim_runtime) = view.runtime(victim.key).cloned() else {
-        return Ok(false);
+        return Ok(IntentSettlement::Rejected);
     };
     let live_hurt_cooldown = match &victim.body {
         ActorBody::Hostile(body) => u32::from(body.hurt_cooldown),
@@ -177,12 +184,50 @@ pub(super) fn settle_intent(
     } else {
         intent.damage
     };
+    if matches!(victim.key, ActorKey::Player(_))
+        && incoming.is_finite()
+        && incoming > 0.0
+        && let Some(victim_before) = view.inventory(victim.key).cloned()
+    {
+        let mut victim_after = victim_before.clone();
+        let disable_ticks = if intent.player_attack {
+            domain::items::shield_disable_ticks(frozen_attacker.selected.item)
+        } else {
+            0
+        };
+        if let Some(block) = crate::rules::shield::try_block_attack(
+            &view,
+            victim.key,
+            victim.look.yaw(),
+            frozen_attacker.position[0] - frozen_victim.position[0],
+            frozen_attacker.position[2] - frozen_victim.position[2],
+            incoming,
+            disable_ticks,
+            &mut victim_runtime,
+            &mut victim_after,
+        ) {
+            return blocked::settle_blocked_melee(
+                ctx,
+                &mut attacker,
+                &victim,
+                attacker_runtime,
+                attacker_inventory,
+                victim_runtime,
+                victim_before,
+                victim_after,
+                frozen_attacker,
+                frozen_victim,
+                intent,
+                block,
+            );
+        }
+    }
     let Some(gate) = combat::evaluate_hurt(
         incoming,
         live_hurt_cooldown,
         victim_runtime.combat.last_hurt,
     ) else {
-        return Ok(false);
+        return Ok(IntentSettlement::Rejected);
     };
 
     let (kb_power, sprint_kb) = if intent.player_attack {
@@ -216,7 +261,7 @@ pub(super) fn settle_intent(
     let (health, dealt) = match &mut victim.body {
         ActorBody::Player(body) => {
             let Some(before) = view.inventory(victim.key).cloned() else {
-                return Ok(false);
+                return Ok(IntentSettlement::Rejected);
             };
             let mut after = before.clone();
             let points = inventory::armor_points(&before.armor);
@@ -228,7 +273,7 @@ pub(super) fn settle_intent(
             body.health = new_health;
             body.armor = after.armor.clone();
             if gate.fresh {
-                victim_runtime.eating = None;
+                crate::rules::shield::clear_consumable_use(&mut victim_runtime);
                 victim_runtime.bow = None;
             }
             victim_runtime.hurt_cooldown = gate.next_cooldown;
@@ -255,7 +300,7 @@ pub(super) fn settle_intent(
         }
         ActorBody::Passive(body) => {
             let ActorAux::Passive(aux) = &mut victim_runtime.aux else {
-                return Ok(false);
+                return Ok(IntentSettlement::Rejected);
             };
             if gate.fresh {
                 let hurt_tick = view
@@ -275,7 +320,7 @@ pub(super) fn settle_intent(
             victim_runtime.combat.last_hurt = gate.next_last_hurt;
             (health, gate.damage)
         }
-        ActorBody::Companion(_) => return Ok(false),
+        ActorBody::Companion(_) => return Ok(IntentSettlement::Rejected),
     };
 
     victim.survival = survival(
@@ -379,7 +424,7 @@ pub(super) fn settle_intent(
                 parts.push(RuleEffect::Runtime(runtime));
             }
         }
-        _ => return Ok(false),
+        _ => return Ok(IntentSettlement::Rejected),
     }
 
     ctx.stage(RuleEffect::Compound(parts))
@@ -406,7 +451,7 @@ pub(super) fn settle_intent(
             ))?;
         }
     }
-    Ok(true)
+    Ok(IntentSettlement::Damaged)
 }
 
 pub(super) fn same_body_identity(body: &ActorBody, frozen: BodyIdentity) -> bool {

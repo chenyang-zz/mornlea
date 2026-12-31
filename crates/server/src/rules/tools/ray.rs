@@ -123,3 +123,33 @@ pub(super) fn cast_ray(
         Err(RayError::Traversal(_)) => Err(ToolFailure::Refused(RejectReason::InvalidRay)),
     }
 }
+
+pub(super) fn cast_block_distance(
+    view: &AuthorityReadView<'_>,
+    dimension: Dimension,
+    origin: [f32; 3],
+    direction: [f32; 3],
+    reach: f32,
+) -> Result<Option<f64>, ToolFailure> {
+    let (start, end) = ray_segment(origin, direction, reach)
+        .ok_or(ToolFailure::Refused(RejectReason::InvalidRay))?;
+    let mut reader = AuthorityRayReader::new(view, dimension);
+    let mut ray_world = ToolRayWorld {
+        reader: &mut reader,
+    };
+    match clip_world(
+        &mut ray_world,
+        start,
+        end,
+        RayBlockMode::Outline,
+        RayFluidMode::None,
+        DEFAULT_MAX_RAY_VISITS,
+    ) {
+        Ok(Some(found)) => Ok(Some(
+            crate::core::interaction::ray_distance_squared(start, found.hit.location).sqrt(),
+        )),
+        Ok(None) => Ok(None),
+        Err(RayError::World(err)) => Err(err),
+        Err(RayError::Traversal(_)) => Err(ToolFailure::Refused(RejectReason::InvalidRay)),
+    }
+}

@@ -1,6 +1,6 @@
 use domain::items::{
-    ITEM_APPLE, ITEM_BREAD, ITEM_CARROT, ITEM_COOKED_BEEF, ITEM_MELON_SLICE, ITEM_POISONOUS_POTATO,
-    ITEM_POTATO, ITEM_RAW_BEEF, ITEM_ROTTEN_FLESH,
+    ITEM_APPLE, ITEM_BREAD, ITEM_CARROT, ITEM_COOKED_BEEF, ITEM_EMPTY_BUCKET, ITEM_MELON_SLICE,
+    ITEM_MILK_BUCKET, ITEM_POISONOUS_POTATO, ITEM_POTATO, ITEM_RAW_BEEF, ITEM_ROTTEN_FLESH,
 };
 use domain::survival::{
     INITIAL_SATURATION, MAX_AIR_SUPPLY, MAX_EXHAUSTION, MAX_HEALTH, MAX_HUNGER,
@@ -151,6 +151,38 @@ pub struct FoodProperties {
     pub nutrition: u8,
     pub saturation: f32,
     pub can_always_eat: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ConsumeOutcome {
+    Food { nutrition: u8, saturation: f32 },
+    MilkBucket,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ConsumeSpec {
+    pub can_always_use: bool,
+    pub remainder: Option<u16>,
+    pub outcome: ConsumeOutcome,
+}
+
+pub fn consume_spec(item: u16) -> Option<ConsumeSpec> {
+    if item == ITEM_MILK_BUCKET {
+        return Some(ConsumeSpec {
+            can_always_use: true,
+            remainder: Some(ITEM_EMPTY_BUCKET),
+            outcome: ConsumeOutcome::MilkBucket,
+        });
+    }
+    let props = food_properties(item)?;
+    Some(ConsumeSpec {
+        can_always_use: props.can_always_eat,
+        remainder: None,
+        outcome: ConsumeOutcome::Food {
+            nutrition: props.nutrition,
+            saturation: props.saturation,
+        },
+    })
 }
 
 pub fn food_properties(item: u16) -> Option<FoodProperties> {

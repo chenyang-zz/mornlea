@@ -377,9 +377,9 @@ pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport,
                 return Ok(clear_mining(ctx, actor, prior));
             }
             let held = view.runtime(actor).and_then(|record| record.controls);
-            let bow_drawn = view
-                .runtime(actor)
-                .is_some_and(|record| record.bow.is_some());
+            let bow_drawn = view.runtime(actor).is_some_and(|record| {
+                record.bow.is_some() || crate::rules::shield::is_raising_shield(record)
+            });
             let Some(control) = held else {
                 let prior = ctx.read().mining(actor).cloned();
                 return Ok(clear_mining(ctx, actor, prior));

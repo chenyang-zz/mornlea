@@ -64,6 +64,7 @@ struct ShapelessRecipe {
 
 mod recipes;
 mod recipes_arch;
+mod recipes_equipment;
 mod recipes_survival;
 use self::recipes::{RECIPES, SHAPELESS_RECIPES};
 mod matching;

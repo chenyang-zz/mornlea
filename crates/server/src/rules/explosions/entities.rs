@@ -171,7 +171,35 @@ fn apply_actor_blast(
                 });
                 let mut inventory_patch = None;
                 let mut effective = 0.0_f32;
-                if scaled > 0.0 {
+                let mut blocked_by_shield = false;
+                if scaled > 0.0
+                    && let Some(rt) = runtime.as_mut()
+                    && let Some(current) = view.inventory(target).cloned()
+                {
+                    let mut updated = current.clone();
+                    if let Some(block) = crate::rules::shield::try_block_attack(
+                        &view,
+                        target,
+                        actor.look.yaw(),
+                        (spec.center[0] - feet[0]) as f32,
+                        (spec.center[2] - feet[2]) as f32,
+                        scaled,
+                        0,
+                        rt,
+                        &mut updated,
+                    ) {
+                        blocked_by_shield = true;
+                        if block.inventory_changed {
+                            dirty_session = Some(*session);
+                            inventory_patch = Some(InventoryPatch {
+                                actor: target,
+                                before: current,
+                                after: updated,
+                            });
+                        }
+                    }
+                }
+                if scaled > 0.0 && !blocked_by_shield {
                     let live_cooldown = runtime.as_ref().map_or(0, |rt| rt.hurt_cooldown);
                     let live_last = runtime.as_ref().map_or(0.0, |rt| rt.combat.last_hurt);
                     if let Some(gate) = combat::evaluate_hurt(scaled, live_cooldown, live_last) {
@@ -212,7 +240,7 @@ fn apply_actor_blast(
                         body.health = new_hp;
                         if let Some(rt) = runtime.as_mut() {
                             if gate.fresh {
-                                rt.eating = None;
+                                crate::rules::shield::clear_consumable_use(rt);
                                 rt.bow = None;
                             }
                             rt.hurt_cooldown = gate.next_cooldown;

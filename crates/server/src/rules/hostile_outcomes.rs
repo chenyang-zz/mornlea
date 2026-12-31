@@ -56,6 +56,7 @@ struct FrozenActor {
     combat: CombatRuntime,
     prev_combat: CombatRuntime,
     primary: bool,
+    raising_shield: bool,
     hostile_kind: u8,
     selected_slot: usize,
     selected: ItemStack,
@@ -156,6 +157,7 @@ use self::freeze::aabb_distance;
 use self::freeze::freeze_with_limits;
 mod settlement;
 pub use self::settlement::settle_frame;
+mod blocked;
 mod deaths;
 pub(crate) use self::deaths::death_candidates;
 use self::deaths::{ANCHOR_RESPAWN_Y, settle_deaths};

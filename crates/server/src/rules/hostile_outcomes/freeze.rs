@@ -188,6 +188,8 @@ pub(super) fn freeze_with_limits(
             combat: next_combat,
             prev_combat,
             primary,
+            raising_shield: matches!(key, ActorKey::Player(_))
+                && crate::rules::shield::is_raising_shield(runtime),
             hostile_kind,
             selected_slot,
             selected,
@@ -252,6 +254,7 @@ pub(super) fn freeze_with_limits(
     for source_idx in hostile_count..player_end {
         let source = &actors[source_idx];
         if !source.primary
+            || source.raising_shield
             || source.health == 0
             || matches!(source.selected.item, ITEM_BOW | ITEM_BROKEN_BOW)
         {
