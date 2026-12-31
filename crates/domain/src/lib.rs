@@ -88,7 +88,7 @@ pub use input::{
     PlayerControlParts, ResyncIntent, WORKBENCH_MENU_SLOTS, order_commands,
 };
 pub use items::{
-    ARMOR_SLOTS, ArmorTrim, COMPONENT_TAG_CONTAINER, COMPONENT_TAG_CUSTOM,
+    ARMOR_SLOTS, ArmorSpec, ArmorTrim, COMPONENT_TAG_CONTAINER, COMPONENT_TAG_CUSTOM,
     COMPONENT_TAG_CUSTOM_NAME, COMPONENT_TAG_DYED_COLOR, COMPONENT_TAG_ENCHANTMENTS,
     COMPONENT_TAG_POTION_CONTENTS, COMPONENT_TAG_REPAIR_COST, COMPONENT_TAG_STORED_ENCHANTMENTS,
     COMPONENT_TAG_TRIM, COMPONENT_TAG_USE_COOLDOWN, ComponentValue, CooldownGroup, CooldownWindow,
@@ -97,10 +97,12 @@ pub use items::{
     MAX_COOLDOWN_TICKS, MAX_CUSTOM_COMPONENTS, MAX_CUSTOM_NAME_BYTES, MAX_CUSTOM_NAME_SCALARS,
     MAX_CUSTOM_VALUE_BYTES, MAX_ENCHANTMENT_LEVEL, MAX_ENCHANTMENTS, MAX_FURNACE_BURN_TICKS,
     MAX_POTION_EFFECTS, MAX_REPAIR_COST, MAX_RESOURCE_ID_BYTES, PotionContents, ResourceId,
-    RgbColor, StatusEffectInstance, UseCooldown, armor_slot_for_item, default_use_cooldown,
-    durability_max, effective_use_cooldown, effective_use_cooldown_parts, fuel_burn_ticks, is_bed,
-    is_furnace_fuel, is_log, is_planks, is_repairable, is_smelting_product, is_wool,
-    item_stack_limit, smelting_output,
+    RgbColor, SHIELD_DISABLE_TICKS, SHIELD_RAISE_DELAY_TICKS, SHIELD_WEAR_THRESHOLD,
+    StatusEffectInstance, UseCooldown, armor_slot_for_item, armor_spec, armor_toughness_for_item,
+    broken_item_form, default_use_cooldown, durability_max, effective_use_cooldown,
+    effective_use_cooldown_parts, fuel_burn_ticks, is_bed, is_furnace_fuel, is_intact_axe,
+    is_intact_hoe, is_intact_shovel, is_log, is_planks, is_repairable, is_smelting_product,
+    is_wool, item_stack_limit, shield_disable_ticks, shield_wear_amount, smelting_output,
 };
 pub use locations::{BlockPos, ChunkPos, ContainerKind, ContainerRef, DropId};
 pub use sections::{

@@ -10,7 +10,7 @@ use domain::{
 };
 use serde_json::Value;
 
-pub const EXPECTED_COUNT: usize = 238;
+pub const EXPECTED_COUNT: usize = 289;
 
 const RULES: &[&str] = &["item-table", "item-stack", "drop-id", "container-ref"];
 
@@ -371,7 +371,7 @@ fn classification_conflict(case: &FrozenCase, subject: &str, rule: &str) -> Disp
 }
 
 #[test]
-fn values_execute_238_cases() {
+fn values_execute_289_cases() {
     let executed = execute_topic(EXPECTED_COUNT, owns, execute).expect("execute topic");
     for case in &executed {
         assert_domain_normalized(case);

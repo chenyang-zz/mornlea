@@ -210,61 +210,60 @@ pub const ITEM_REDSTONE_LAMP: u16 = 201;
 pub const ITEM_SHROOMLIGHT: u16 = 202;
 pub const ITEM_MAGMA_BLOCK: u16 = 203;
 pub const ITEM_CRYING_OBSIDIAN: u16 = 204;
-pub const ITEM_ID_MAX: u16 = 205;
-
-const SINGLE_COUNT_ITEMS: [u16; 30] = [
-    ITEM_STONE_PICKAXE,
-    ITEM_IRON_PICKAXE,
-    ITEM_BROKEN_STONE_PICKAXE,
-    ITEM_BROKEN_IRON_PICKAXE,
-    ITEM_STONE_HOE,
-    ITEM_IRON_HOE,
-    ITEM_BROKEN_STONE_HOE,
-    ITEM_BROKEN_IRON_HOE,
-    ITEM_WOODEN_SWORD,
-    ITEM_STONE_SWORD,
-    ITEM_IRON_SWORD,
-    ITEM_BROKEN_WOODEN_SWORD,
-    ITEM_BROKEN_STONE_SWORD,
-    ITEM_BROKEN_IRON_SWORD,
-    ITEM_EMPTY_BUCKET,
-    ITEM_WATER_BUCKET,
-    ITEM_LAVA_BUCKET,
-    ITEM_IRON_HELMET,
-    ITEM_IRON_CHESTPLATE,
-    ITEM_IRON_LEGGINGS,
-    ITEM_IRON_BOOTS,
-    ITEM_BOW,
-    ITEM_BROKEN_BOW,
-    ITEM_STONE_SHOVEL,
-    ITEM_IRON_SHOVEL,
-    ITEM_BROKEN_STONE_SHOVEL,
-    ITEM_BROKEN_IRON_SHOVEL,
-    ITEM_SHEARS,
-    ITEM_BROKEN_SHEARS,
-    ITEM_FLINT_AND_STEEL,
-];
+pub const ITEM_WOODEN_PICKAXE: u16 = 205;
+pub const ITEM_WOODEN_SHOVEL: u16 = 206;
+pub const ITEM_WOODEN_AXE: u16 = 207;
+pub const ITEM_WOODEN_HOE: u16 = 208;
+pub const ITEM_BROKEN_WOODEN_PICKAXE: u16 = 209;
+pub const ITEM_BROKEN_WOODEN_SHOVEL: u16 = 210;
+pub const ITEM_BROKEN_WOODEN_AXE: u16 = 211;
+pub const ITEM_BROKEN_WOODEN_HOE: u16 = 212;
+pub const ITEM_STONE_AXE: u16 = 213;
+pub const ITEM_BROKEN_STONE_AXE: u16 = 214;
+pub const ITEM_IRON_AXE: u16 = 215;
+pub const ITEM_BROKEN_IRON_AXE: u16 = 216;
+pub const ITEM_GOLDEN_SWORD: u16 = 217;
+pub const ITEM_GOLDEN_PICKAXE: u16 = 218;
+pub const ITEM_GOLDEN_SHOVEL: u16 = 219;
+pub const ITEM_GOLDEN_AXE: u16 = 220;
+pub const ITEM_GOLDEN_HOE: u16 = 221;
+pub const ITEM_BROKEN_GOLDEN_SWORD: u16 = 222;
+pub const ITEM_BROKEN_GOLDEN_PICKAXE: u16 = 223;
+pub const ITEM_BROKEN_GOLDEN_SHOVEL: u16 = 224;
+pub const ITEM_BROKEN_GOLDEN_AXE: u16 = 225;
+pub const ITEM_BROKEN_GOLDEN_HOE: u16 = 226;
+pub const ITEM_DIAMOND_SWORD: u16 = 227;
+pub const ITEM_DIAMOND_PICKAXE: u16 = 228;
+pub const ITEM_DIAMOND_SHOVEL: u16 = 229;
+pub const ITEM_DIAMOND_AXE: u16 = 230;
+pub const ITEM_DIAMOND_HOE: u16 = 231;
+pub const ITEM_BROKEN_DIAMOND_SWORD: u16 = 232;
+pub const ITEM_BROKEN_DIAMOND_PICKAXE: u16 = 233;
+pub const ITEM_BROKEN_DIAMOND_SHOVEL: u16 = 234;
+pub const ITEM_BROKEN_DIAMOND_AXE: u16 = 235;
+pub const ITEM_BROKEN_DIAMOND_HOE: u16 = 236;
+pub const ITEM_LEATHER_HELMET: u16 = 237;
+pub const ITEM_LEATHER_CHESTPLATE: u16 = 238;
+pub const ITEM_LEATHER_LEGGINGS: u16 = 239;
+pub const ITEM_LEATHER_BOOTS: u16 = 240;
+pub const ITEM_CHAINMAIL_HELMET: u16 = 241;
+pub const ITEM_CHAINMAIL_CHESTPLATE: u16 = 242;
+pub const ITEM_CHAINMAIL_LEGGINGS: u16 = 243;
+pub const ITEM_CHAINMAIL_BOOTS: u16 = 244;
+pub const ITEM_GOLDEN_HELMET: u16 = 245;
+pub const ITEM_GOLDEN_CHESTPLATE: u16 = 246;
+pub const ITEM_GOLDEN_LEGGINGS: u16 = 247;
+pub const ITEM_GOLDEN_BOOTS: u16 = 248;
+pub const ITEM_DIAMOND_HELMET: u16 = 249;
+pub const ITEM_DIAMOND_CHESTPLATE: u16 = 250;
+pub const ITEM_DIAMOND_LEGGINGS: u16 = 251;
+pub const ITEM_DIAMOND_BOOTS: u16 = 252;
+pub const ITEM_SHIELD: u16 = 253;
+pub const ITEM_MILK_BUCKET: u16 = 254;
+pub const ITEM_STRING: u16 = 255;
+pub const ITEM_ID_MAX: u16 = 256;
 
 const SIXTEEN_COUNT_ITEMS: [u16; 1] = [ITEM_OAK_SIGN];
-
-const DURABILITY_MAXIMA: [(u16, u16); 16] = [
-    (ITEM_STONE_PICKAXE, 131),
-    (ITEM_IRON_PICKAXE, 250),
-    (ITEM_STONE_HOE, 131),
-    (ITEM_IRON_HOE, 250),
-    (ITEM_WOODEN_SWORD, 59),
-    (ITEM_STONE_SWORD, 131),
-    (ITEM_IRON_SWORD, 250),
-    (ITEM_IRON_HELMET, 165),
-    (ITEM_IRON_CHESTPLATE, 240),
-    (ITEM_IRON_LEGGINGS, 225),
-    (ITEM_IRON_BOOTS, 195),
-    (ITEM_BOW, 384),
-    (ITEM_STONE_SHOVEL, 131),
-    (ITEM_IRON_SHOVEL, 250),
-    (ITEM_SHEARS, 238),
-    (ITEM_FLINT_AND_STEEL, 64),
-];
 
 pub const ARMOR_SLOTS: usize = 4;
 pub const MAX_ARMOR_POINTS: u8 = 20;
@@ -283,7 +282,7 @@ const SMELTING_INPUTS: [(u16, u16); 9] = [
     (ITEM_RAW_GOLD, ITEM_GOLD_INGOT),
 ];
 
-const FURNACE_FUELS: [(u16, u16); 41] = [
+const FURNACE_FUELS: [(u16, u16); 45] = [
     (ITEM_COAL, 1600),
     (ITEM_OAK_LOG, 300),
     (ITEM_BIRCH_LOG, 300),
@@ -302,6 +301,10 @@ const FURNACE_FUELS: [(u16, u16); 41] = [
     (ITEM_COMPOSTER, 300),
     (ITEM_DOOR, 200),
     (ITEM_WOODEN_SWORD, 200),
+    (ITEM_WOODEN_PICKAXE, 200),
+    (ITEM_WOODEN_SHOVEL, 200),
+    (ITEM_WOODEN_AXE, 200),
+    (ITEM_WOODEN_HOE, 200),
     (ITEM_OAK_SIGN, 200),
     (ITEM_STICK, 100),
     (ITEM_SAPLING, 100),
@@ -365,21 +368,12 @@ pub fn is_furnace_fuel(item: u16) -> bool {
 }
 
 pub fn armor_slot_for_item(item: u16) -> Option<(usize, u8)> {
-    match item {
-        ITEM_IRON_HELMET => Some((0, 2)),
-        ITEM_IRON_CHESTPLATE => Some((1, 6)),
-        ITEM_IRON_LEGGINGS => Some((2, 5)),
-        ITEM_IRON_BOOTS => Some((3, 2)),
-        _ => None,
-    }
+    super::equipment::armor_spec(item).map(|spec| (spec.slot, spec.defense))
 }
 
 /// Returns the armor toughness contributed by one piece, or `0.0` for non-armor items.
 pub fn armor_toughness_for_item(item: u16) -> f32 {
-    match item {
-        ITEM_IRON_HELMET | ITEM_IRON_CHESTPLATE | ITEM_IRON_LEGGINGS | ITEM_IRON_BOOTS => 0.0,
-        _ => 0.0,
-    }
+    super::equipment::armor_spec(item).map_or(0.0, |spec| spec.toughness)
 }
 
 pub fn is_repairable(item: u16) -> bool {
@@ -391,7 +385,7 @@ pub fn item_stack_limit(item: u16) -> Option<u8> {
     if item == ITEM_NONE || item >= ITEM_ID_MAX {
         return None;
     }
-    Some(if SINGLE_COUNT_ITEMS.contains(&item) {
+    Some(if super::equipment::is_single_count_equipment(item) {
         1
     } else if SIXTEEN_COUNT_ITEMS.contains(&item) {
         16
@@ -402,10 +396,7 @@ pub fn item_stack_limit(item: u16) -> Option<u8> {
 
 /// Returns the durability maximum, or `None` for nondurable or unregistered items.
 pub fn durability_max(item: u16) -> Option<u16> {
-    DURABILITY_MAXIMA
-        .iter()
-        .find(|(id, _)| *id == item)
-        .map(|(_, max)| *max)
+    super::equipment::equipment_durability_max(item)
 }
 
 pub fn smelting_output(item: u16) -> Option<u16> {

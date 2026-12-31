@@ -4,7 +4,7 @@ use domain::{
     is_smelting_product, is_wool, item_stack_limit, smelting_output,
 };
 
-const ITEM_ID_MAX: u16 = 205;
+const ITEM_ID_MAX: u16 = 256;
 
 fn go_item_stack_limit(item: u16) -> Option<u8> {
     match item {
@@ -19,8 +19,11 @@ fn go_item_stack_limit(item: u16) -> Option<u8> {
         | 72..=126
         | 128..=183
         | 185..=190
-        | 192..=204 => Some(64),
-        10..=13 | 30..=33 | 47..=52 | 55 | 56 | 58..=62 | 65..=71 | 127 | 191 => Some(1),
+        | 192..=204
+        | 255 => Some(64),
+        10..=13 | 30..=33 | 47..=52 | 55 | 56 | 58..=62 | 65..=71 | 127 | 191 | 205..=254 => {
+            Some(1)
+        }
         184 => Some(16),
         _ => None,
     }
@@ -28,16 +31,31 @@ fn go_item_stack_limit(item: u16) -> Option<u8> {
 
 fn go_durability_max(item: u16) -> Option<u16> {
     match item {
-        10 | 30 | 48 | 66 => Some(131),
-        11 | 31 | 49 | 67 => Some(250),
-        47 => Some(59),
-        58 => Some(165),
-        59 => Some(240),
-        60 => Some(225),
-        61 => Some(195),
+        47 | 205..=208 => Some(59),
+        10 | 30 | 48 | 66 | 213 => Some(131),
+        11 | 31 | 49 | 67 | 215 => Some(250),
+        217..=221 => Some(32),
+        227..=231 => Some(1561),
+        58 | 241 => Some(165),
+        59 | 242 => Some(240),
+        60 | 243 => Some(225),
+        61 | 244 => Some(195),
+        237 => Some(55),
+        238 => Some(80),
+        239 => Some(75),
+        240 => Some(65),
+        245 => Some(77),
+        246 => Some(112),
+        247 => Some(105),
+        248 => Some(91),
+        249 => Some(363),
+        250 => Some(528),
+        251 => Some(495),
+        252 => Some(429),
         62 => Some(384),
         70 => Some(238),
         191 => Some(64),
+        253 => Some(336),
         _ => None,
     }
 }
@@ -93,7 +111,7 @@ fn items_locations_item_tables_match_the_go_source_for_every_id() {
     assert_eq!(ITEM_ID_MAX, domain::items::ITEM_ID_MAX);
     assert_eq!(item_stack_limit(ITEM_ID_MAX), None);
     assert_eq!(item_stack_limit(ITEM_ID_MAX + 1), None);
-    assert_eq!(registered_items().count(), 204);
+    assert_eq!(registered_items().count(), 255);
     assert!(registered_items().all(|item| item_stack_limit(item).is_some()));
 }
 
