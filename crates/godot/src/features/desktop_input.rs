@@ -1,4 +1,5 @@
 mod interact;
+mod modal;
 mod state;
 mod survival;
 #[cfg(test)]
@@ -6,9 +7,8 @@ mod tests;
 
 use ::client::contracts::{FamilyOperation, SessionEpoch};
 use ::client::input::InputBatch;
+use ::client::presentation::WorldUiView;
 use ::client::presentation::frame::{FamilyRecords, PresentationFrame};
-use ::client::presentation::{InventoryUiView, WorldUiView};
-use domain::items::HOTBAR_SLOTS;
 use godot::classes::input::MouseMode;
 use godot::classes::{
     INode, Input, InputEvent, InputEventMouseButton, InputEventMouseMotion, Node, Window,
@@ -253,23 +253,7 @@ impl MornleaDesktopInput {
         for family in frame.families() {
             match family.records() {
                 FamilyRecords::InventoryUi(records) => {
-                    for record in records {
-                        if let InventoryUiView::Inventory(inv) = record.view() {
-                            if record.header().operation() == FamilyOperation::Upsert {
-                                let slot = inv.selected().get();
-                                if usize::from(slot) < HOTBAR_SLOTS
-                                    && inv.hotbar().len() == HOTBAR_SLOTS
-                                {
-                                    self.state.observe_inventory(
-                                        slot,
-                                        inv.hotbar()[usize::from(slot)].clone(),
-                                    );
-                                }
-                            } else {
-                                self.state.clear_inventory();
-                            }
-                        }
-                    }
+                    modal::apply_inventory_ui(&mut self.state, records);
                 }
                 FamilyRecords::WorldUi(records) => {
                     for record in records {
@@ -321,16 +305,27 @@ impl MornleaDesktopInput {
             sneak: device.is_action_pressed("sneak"),
         };
         let bridge = self.bridge.clone();
-        let sample = self
+        let host = self
             .state
-            .sample_cadence(delta, raw, ui_blocked, |look| match &bridge {
+            .holding_empty_bucket()
+            .then(|| self.host.clone())
+            .flatten();
+        let sample = self.state.sample_cadence(delta, raw, ui_blocked, |look| {
+            let mut target = match &bridge {
                 Some(bridge) => bridge
                     .bind()
                     .query_crosshair_target_typed(token, epoch, look)
                     .map(InteractionTarget::from)
                     .unwrap_or_default(),
                 None => InteractionTarget::default(),
-            });
+            };
+            if let Some(host) = &host {
+                target.milkable_cow = host
+                    .bind()
+                    .has_milkable_cow_along_ray(look, target.block.map(|(p, _)| p));
+            }
+            target
+        });
         if sample.released_cursor {
             Self::apply_mouse_mode(false);
         }
@@ -390,7 +385,7 @@ impl MornleaDesktopInput {
             return;
         };
         let mut mode = host.bind().ui_mode().clone();
-        let transition = interact::apply_escape_key(&mut mode, focused);
+        let transition = modal::apply_escape_key(&mut mode, focused);
         self.commit_modal_transition(&mut host, mode, transition, focused);
     }
 
@@ -400,7 +395,7 @@ impl MornleaDesktopInput {
             return false;
         };
         let mut mode = host.bind().ui_mode().clone();
-        let transition = interact::apply_inventory_key(&mut mode, focused);
+        let transition = modal::apply_inventory_key(&mut mode, focused);
         self.commit_modal_transition(&mut host, mode, transition, focused)
     }
 
@@ -410,7 +405,7 @@ impl MornleaDesktopInput {
             return false;
         };
         let mut mode = host.bind().ui_mode().clone();
-        let transition = interact::apply_chat_key(&mut mode);
+        let transition = modal::apply_chat_key(&mut mode);
         self.commit_modal_transition(&mut host, mode, transition, focused)
     }
 
@@ -418,7 +413,7 @@ impl MornleaDesktopInput {
         &mut self,
         host: &mut Gd<MornleaFeatureHost>,
         mode: crate::host::ui_mode::DesktopUiMode,
-        transition: interact::ModalTransition,
+        transition: modal::ModalTransition,
         focused: bool,
     ) -> bool {
         if !transition.handled {

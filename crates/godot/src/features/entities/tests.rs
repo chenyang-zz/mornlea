@@ -1327,3 +1327,38 @@ fn primed_tnt_pool_tracks_fuse_flash_swell_velocity_and_capacity() {
             .is_err()
     );
 }
+
+#[test]
+fn milkable_cow_ray_matches_only_living_cows_in_viewer_dimension() {
+    let mut state = EntityPresentationState::default();
+    state.viewer_dimension = Some(0);
+    state
+        .apply_actor_records(&[
+            passive_record(
+                1,
+                FamilyOperation::Upsert,
+                Some([0.0, 64.0, -3.0]),
+                Some(PASSIVE_KIND_COW),
+                Some(10),
+            ),
+            passive_record(
+                2,
+                FamilyOperation::Upsert,
+                Some([5.0, 64.0, -3.0]),
+                Some(PASSIVE_KIND_COW),
+                Some(0),
+            ),
+            passive_record(
+                3,
+                FamilyOperation::Upsert,
+                Some([-5.0, 64.0, -3.0]),
+                Some(PASSIVE_KIND_CHICKEN),
+                Some(4),
+            ),
+        ])
+        .unwrap();
+    assert!(state.has_milkable_cow_along_ray([0.0, 64.8, 0.0], [0.0, 0.0, -1.0], 5.0));
+    assert!(!state.has_milkable_cow_along_ray([5.0, 64.8, 0.0], [0.0, 0.0, -1.0], 5.0));
+    assert!(!state.has_milkable_cow_along_ray([-5.0, 64.3, 0.0], [0.0, 0.0, -1.0], 5.0));
+    assert!(!state.has_milkable_cow_along_ray([0.0, 64.8, 0.0], [0.0, 0.0, -1.0], 2.0));
+}

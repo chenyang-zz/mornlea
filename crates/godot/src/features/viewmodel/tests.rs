@@ -111,6 +111,18 @@ fn eating_bob_pulls_food_inward_oscillates_and_resets_on_release() {
 
     vm.step(0.05, false, false);
     assert_eq!(vm.pose(true, true, false).position, VIEWMODEL_BASE_POS);
+
+    vm.observe_held(1, domain::items::ITEM_SHIELD);
+    vm.step(0.2, false, false);
+    let shield_idle = vm.pose(true, true, false);
+    vm.step(0.05, false, true);
+    let shield_a = vm.pose(true, true, false);
+    vm.step(0.08, false, true);
+    let shield_b = vm.pose(true, true, false);
+    assert!(shield_a.position[0] < shield_idle.position[0]);
+    assert!(shield_a.position[1] > shield_idle.position[1]);
+    assert_eq!(shield_a.position, shield_b.position);
+    assert_eq!(shield_a.rotation, shield_b.rotation);
 }
 
 #[test]

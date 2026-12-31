@@ -207,7 +207,10 @@ pub(crate) const fn item_visual(item_id: u16) -> Option<HeldItemVisual> {
         ITEM_NETHERRACK => visual(Block, [0.46, 0.21, 0.21], 453),
         ITEM_TNT => visual(Block, [0.84, 0.22, 0.18], 455),
         ITEM_GUNPOWDER => visual(FlatItem, [0.44, 0.44, 0.46], 458),
-        _ => super::survival::survival_item_visual(item_id),
+        _ => match super::equipment::equipment_item_visual(item_id) {
+            Some(v) => Some(v),
+            None => super::survival::survival_item_visual(item_id),
+        },
     }
 }
 

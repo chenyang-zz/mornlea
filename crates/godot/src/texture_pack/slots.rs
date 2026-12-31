@@ -1,7 +1,8 @@
+mod equipment;
 mod survival;
 
 #[cfg(test)]
-pub(crate) const BASE_LAYER_COUNT: usize = 471;
+pub(crate) const BASE_LAYER_COUNT: usize = 522;
 pub(crate) const TILE_SIDE: usize = 16;
 pub(crate) const LEVEL0_BYTES: usize = TILE_SIDE * TILE_SIDE * 4;
 pub(crate) const LAYER_BYTES: usize = (16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1) * 4;
@@ -33,6 +34,7 @@ pub(crate) enum ToolShape {
     Hoe,
     Sword,
     Shovel,
+    Axe,
     Shears,
     Bow,
 }
@@ -42,6 +44,8 @@ pub(crate) enum BreakMaterial {
     Wood,
     Stone,
     Iron,
+    Gold,
+    Diamond,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -52,7 +56,7 @@ pub(crate) struct BrokenToolSpec {
     pub(crate) material: BreakMaterial,
 }
 
-const fn broken_spec(
+pub(super) const fn broken_spec(
     intact_layer: u16,
     broken_layer: u16,
     shape: ToolShape,
@@ -66,7 +70,7 @@ const fn broken_spec(
     }
 }
 
-pub(crate) const BROKEN_TOOL_PAIRS: &[BrokenToolSpec] = &[
+const BASE_BROKEN_TOOL_PAIRS: [BrokenToolSpec; 11] = [
     broken_spec(86, 88, ToolShape::Pickaxe, BreakMaterial::Stone),
     broken_spec(87, 89, ToolShape::Pickaxe, BreakMaterial::Iron),
     broken_spec(90, 92, ToolShape::Hoe, BreakMaterial::Stone),
@@ -79,6 +83,28 @@ pub(crate) const BROKEN_TOOL_PAIRS: &[BrokenToolSpec] = &[
     broken_spec(177, 178, ToolShape::Shears, BreakMaterial::Iron),
     broken_spec(169, 172, ToolShape::Bow, BreakMaterial::Wood),
 ];
+
+const TOTAL_BROKEN_PAIRS: usize =
+    BASE_BROKEN_TOOL_PAIRS.len() + equipment::EQUIPMENT_BROKEN_PAIRS.len();
+
+const fn merge_broken_pairs() -> [BrokenToolSpec; TOTAL_BROKEN_PAIRS] {
+    let mut out = [BASE_BROKEN_TOOL_PAIRS[0]; TOTAL_BROKEN_PAIRS];
+    let mut i = 0;
+    while i < BASE_BROKEN_TOOL_PAIRS.len() {
+        out[i] = BASE_BROKEN_TOOL_PAIRS[i];
+        i += 1;
+    }
+    let mut j = 0;
+    while j < equipment::EQUIPMENT_BROKEN_PAIRS.len() {
+        out[BASE_BROKEN_TOOL_PAIRS.len() + j] = equipment::EQUIPMENT_BROKEN_PAIRS[j];
+        j += 1;
+    }
+    out
+}
+
+const ALL_BROKEN_TOOL_PAIRS: [BrokenToolSpec; TOTAL_BROKEN_PAIRS] = merge_broken_pairs();
+
+pub(crate) const BROKEN_TOOL_PAIRS: &[BrokenToolSpec] = &ALL_BROKEN_TOOL_PAIRS;
 
 pub(super) const fn slot(
     name: &'static str,
@@ -354,7 +380,8 @@ const TOTAL_SLOT_COUNT: usize = BASE_SLOTS.len()
     + LEAF_LOOT_SLOTS.len()
     + FIRE_SLOTS.len()
     + EXPLOSION_SLOTS.len()
-    + LUMINOUS_SLOTS.len();
+    + LUMINOUS_SLOTS.len()
+    + equipment::EQUIPMENT_SLOTS.len();
 
 const fn merge_slots() -> [SlotDef; TOTAL_SLOT_COUNT] {
     let mut out = [BASE_SLOTS[0]; TOTAL_SLOT_COUNT];
@@ -408,6 +435,18 @@ const fn merge_slots() -> [SlotDef; TOTAL_SLOT_COUNT] {
             + EXPLOSION_SLOTS.len()
             + q] = LUMINOUS_SLOTS[q];
         q += 1;
+    }
+    let equip_offset = BASE_SLOTS.len()
+        + survival::SURVIVAL_SLOTS.len()
+        + GRAVITY_SLOTS.len()
+        + LEAF_LOOT_SLOTS.len()
+        + FIRE_SLOTS.len()
+        + EXPLOSION_SLOTS.len()
+        + LUMINOUS_SLOTS.len();
+    let mut r = 0;
+    while r < equipment::EQUIPMENT_SLOTS.len() {
+        out[equip_offset + r] = equipment::EQUIPMENT_SLOTS[r];
+        r += 1;
     }
     out
 }
