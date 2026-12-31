@@ -2,8 +2,8 @@ use super::{
     BorrowedEnvironment, ClientError, ConfirmedRevision, DEFAULT_EYE_HEIGHT, LookAngles, PlayerPose,
 };
 use domain::mining::{
-    MiningKey, MiningStepInput, MiningStepOutcome, MiningSwing, block_mining_spec, crack_stage,
-    step_mining,
+    MiningKey, MiningMode, MiningStepInput, MiningStepOutcome, MiningSwing, block_mining_spec,
+    can_mine_block, crack_stage, step_mining,
 };
 use domain::{ActiveMining, ActiveMiningParts, BlockPos, HotbarSlot, MiningState};
 
@@ -50,6 +50,7 @@ pub(super) struct AdvanceInput {
     pub(super) look: LookAngles,
     pub(super) tool_slot: HotbarSlot,
     pub(super) held: u16,
+    pub(super) mode: MiningMode,
     pub(super) position: [f32; 3],
     pub(super) pose: PlayerPose,
     pub(super) on_ground: bool,
@@ -220,7 +221,7 @@ impl PredictedMining {
         let Some(block) = environment.block(target) else {
             return Ok(Self::Idle);
         };
-        if block_mining_spec(block).hardness < 0.0 {
+        if !can_mine_block(block, input.held, input.mode) {
             return Ok(Self::Idle);
         }
         let eye_in_water = environment.eye_in_water(input.position, input.pose)?;
@@ -235,6 +236,7 @@ impl PredictedMining {
                     tool_item: input.held,
                     on_ground: input.on_ground,
                     eye_in_water,
+                    mode: input.mode,
                 },
             ) {
                 MiningStepOutcome::Idle { destroy_delay: 0 } => Self::Idle,

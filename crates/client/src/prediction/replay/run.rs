@@ -31,6 +31,7 @@ impl PredictionReplay {
                         look: step.control.look(),
                         tool_slot: step.tool_slot,
                         held: step.held,
+                        mode: step.mining_mode,
                         position: state.position,
                         pose: locomotion.pose,
                         on_ground: state.on_ground,

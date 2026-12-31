@@ -2,6 +2,7 @@ use client::contracts::{ClientLimits, ConfirmedRevision, ObservationKey, Session
 use client::prediction::{MiningFeedback, PredictionReplay};
 use client::session::WorldConfirmed;
 use domain::items::*;
+use domain::mining::MiningMode;
 use domain::{
     BlockPos, ChunkPos, ChunkSnapshot, ChunkSnapshotParts, CompanionId, Dimension, FiniteVec3,
     HeldActions, HotbarSlot, InventoryState, InventoryStateParts, LocomotionState, LookAngles,
@@ -472,14 +473,45 @@ fn parity_tools_bare_hand_broken_instant_sword_and_release() {
             0.0,
             false,
         ),
-        (3, STONE, ItemStack::default(), 45, 5, 0, 0.0, false),
+        (3, STONE, ItemStack::default(), 151, 5, 0, 0.0, false),
         (
             4,
             STONE,
             stack(ITEM_BROKEN_STONE_PICKAXE, 1, 0),
-            45,
+            151,
             5,
             0,
+            0.0,
+            false,
+        ),
+        (
+            15,
+            STONE,
+            stack(ITEM_WOODEN_PICKAXE, 1, 59),
+            23,
+            5,
+            1,
+            0.0,
+            false,
+        ),
+        (
+            16,
+            domain::blocks::OAK_LOG,
+            stack(ITEM_IRON_AXE, 1, 100),
+            10,
+            5,
+            1,
+            0.0,
+            false,
+        ),
+        (17, LEAVES, stack(ITEM_SHEARS, 1, 100), 1, 0, 1, 0.0, false),
+        (
+            18,
+            domain::blocks::PUMPKIN,
+            stack(ITEM_IRON_SWORD, 1, 100),
+            20,
+            5,
+            2,
             0.0,
             false,
         ),
@@ -761,4 +793,208 @@ fn parity_companion_clears_both_door_halves() {
     assert_eq!(outcome.changed.len(), 2);
     assert_eq!(ctx.read().block(Dimension::OVERWORLD, lower), Some(AIR));
     assert_eq!(ctx.read().block(Dimension::OVERWORLD, upper), Some(AIR));
+}
+
+#[test]
+fn parity_creative_instant_break_bedrock_cooldown_and_sword_guard() {
+    let pos = [0.5, 64.0, 0.5];
+    let target = BlockPos::new(0, 65, 1);
+    let floor = BlockPos::new(0, 63, 0);
+    let yaw = std::f32::consts::PI;
+    let look = LookAngles::try_new(yaw, 0.0).unwrap();
+    let chunk_key = ChunkKey {
+        dimension: Dimension::OVERWORLD,
+        pos: ChunkPos::new(0, 0),
+    };
+    let hold = player_control(true, false, yaw, 0.0);
+    let release = player_control(false, false, yaw, 0.0);
+
+    for (seed, block, test_release) in [
+        (40u8, STONE, true),
+        (41, domain::blocks::OBSIDIAN, false),
+        (42, domain::blocks::BEDROCK, false),
+    ] {
+        let held = stack(ITEM_IRON_PICKAXE, 1, 250);
+        let cells = vec![(floor, STONE), (target, block)];
+        let mut state = AuthorityState::try_new(
+            ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
+            7,
+        )
+        .unwrap();
+        let session = state.admit(admitted(seed), TransportKind::Memory).unwrap();
+        let mut ctx = TickContext::restage_full(&mut state);
+        let mut inv = InventoryRecord::empty();
+        inv.slots[0] = held.clone();
+        let actor = setup_server_player(&mut ctx, session, pos, look, true, inv, &cells);
+        ctx.set_mining_mode(session, MiningMode::Creative);
+        let world = build_world(&cells, 1);
+        let epoch = SessionEpoch::try_new(1).unwrap();
+        let mut client =
+            PredictionReplay::try_new(epoch, ClientLimits::try_new().unwrap()).unwrap();
+        client
+            .apply_world(
+                &ObservationKey::try_new(epoch, ConfirmedRevision::new(1), 0).unwrap(),
+                &client_base(pos, yaw, 0.0, true),
+                &world,
+            )
+            .unwrap();
+        client.observe_inventory(&inv_state(0, held.clone(), false));
+        client.set_mining_mode(MiningMode::Creative);
+        let call = RuleCall {
+            phase: RulePhase::MiningStep,
+            actor: Some(actor),
+            command: None,
+            internal: None,
+        };
+
+        server_mining::run(&mut ctx, call).unwrap();
+        client.begin_frame();
+        client.admit_through(1).unwrap();
+        client
+            .predict_world(1, hold, &world, Dimension::OVERWORLD)
+            .unwrap();
+
+        assert_eq!(
+            ctx.read().block(Dimension::OVERWORLD, target),
+            Some(AIR),
+            "creative should instant-break block {block}"
+        );
+        assert!(ctx.read().drops(chunk_key).is_empty());
+        assert_eq!(ctx.read().inventory(actor).unwrap().slots[0], held);
+        assert_eq!(
+            client.projection().unwrap().mining_feedback(),
+            MiningFeedback::Broken { target }
+        );
+        assert_mining_bit_equal(
+            server_mining_state(&ctx, actor),
+            MiningState::Cooldown(5),
+            &format!("creative break server block={block}"),
+        );
+        assert_mining_bit_equal(
+            client.predicted_mining(),
+            MiningState::Cooldown(5),
+            &format!("creative break client block={block}"),
+        );
+
+        if test_release {
+            let mut rt = ctx.read().runtime(actor).unwrap().clone();
+            rt.controls = Some(release);
+            ctx.stage(RuleEffect::Runtime(rt)).unwrap();
+            server_mining::run(&mut ctx, call).unwrap();
+            client.begin_frame();
+            client.admit_through(2).unwrap();
+            client
+                .predict_world(2, release, &world, Dimension::OVERWORLD)
+                .unwrap();
+            assert_mining_bit_equal(
+                server_mining_state(&ctx, actor),
+                MiningState::Idle,
+                "creative release server",
+            );
+            assert_mining_bit_equal(
+                client.predicted_mining(),
+                MiningState::Idle,
+                "creative release client",
+            );
+        } else {
+            for (seq, expected) in [
+                (2u64, MiningState::Cooldown(4)),
+                (3, MiningState::Cooldown(3)),
+                (4, MiningState::Cooldown(2)),
+                (5, MiningState::Cooldown(1)),
+                (6, MiningState::Idle),
+            ] {
+                server_mining::run(&mut ctx, call).unwrap();
+                client.begin_frame();
+                client.admit_through(seq).unwrap();
+                client
+                    .predict_world(seq, hold, &world, Dimension::OVERWORLD)
+                    .unwrap();
+                assert_mining_bit_equal(
+                    server_mining_state(&ctx, actor),
+                    expected,
+                    &format!("creative cooldown server block={block} seq={seq}"),
+                );
+                assert_mining_bit_equal(
+                    client.predicted_mining(),
+                    expected,
+                    &format!("creative cooldown client block={block} seq={seq}"),
+                );
+            }
+        }
+    }
+
+    for (idx, (sword, durability, block)) in [
+        (ITEM_DIAMOND_SWORD, 1561u16, STONE),
+        (ITEM_DIAMOND_SWORD, 1561, domain::blocks::BEDROCK),
+        (ITEM_WOODEN_SWORD, 59, STONE),
+        (ITEM_WOODEN_SWORD, 59, domain::blocks::BEDROCK),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let held = stack(sword, 1, durability);
+        let cells = vec![(floor, STONE), (target, block)];
+        let mut state = AuthorityState::try_new(
+            ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
+            7,
+        )
+        .unwrap();
+        let session = state
+            .admit(admitted(50 + idx as u8), TransportKind::Memory)
+            .unwrap();
+        let mut ctx = TickContext::restage_full(&mut state);
+        let mut inv = InventoryRecord::empty();
+        inv.slots[0] = held.clone();
+        let actor = setup_server_player(&mut ctx, session, pos, look, true, inv, &cells);
+        ctx.set_mining_mode(session, MiningMode::Creative);
+        let world = build_world(&cells, 1);
+        let epoch = SessionEpoch::try_new(1).unwrap();
+        let mut client =
+            PredictionReplay::try_new(epoch, ClientLimits::try_new().unwrap()).unwrap();
+        client
+            .apply_world(
+                &ObservationKey::try_new(epoch, ConfirmedRevision::new(1), 0).unwrap(),
+                &client_base(pos, yaw, 0.0, true),
+                &world,
+            )
+            .unwrap();
+        client.observe_inventory(&inv_state(0, held.clone(), false));
+        client.set_mining_mode(MiningMode::Creative);
+        let call = RuleCall {
+            phase: RulePhase::MiningStep,
+            actor: Some(actor),
+            command: None,
+            internal: None,
+        };
+
+        server_mining::run(&mut ctx, call).unwrap();
+        client.begin_frame();
+        client.admit_through(1).unwrap();
+        client
+            .predict_world(1, hold, &world, Dimension::OVERWORLD)
+            .unwrap();
+
+        assert_eq!(
+            ctx.read().block(Dimension::OVERWORLD, target),
+            Some(block),
+            "creative sword {sword} must leave block {block} untouched"
+        );
+        assert!(ctx.read().drops(chunk_key).is_empty());
+        assert_eq!(ctx.read().inventory(actor).unwrap().slots[0], held);
+        assert_mining_bit_equal(
+            server_mining_state(&ctx, actor),
+            MiningState::Idle,
+            &format!("creative sword server sword={sword} block={block}"),
+        );
+        assert_mining_bit_equal(
+            client.predicted_mining(),
+            MiningState::Idle,
+            &format!("creative sword client sword={sword} block={block}"),
+        );
+        assert_eq!(
+            client.projection().unwrap().mining_feedback(),
+            MiningFeedback::Idle
+        );
+    }
 }
