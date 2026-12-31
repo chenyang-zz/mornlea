@@ -177,7 +177,15 @@ pub const fn is_wool(block: u16) -> bool {
 }
 
 pub const fn is_intact_shovel(item: u16) -> bool {
-    matches!(table::tool_kind(item), ToolKind::Shovel)
+    crate::items::is_intact_shovel(item)
+}
+
+pub const fn is_intact_hoe(item: u16) -> bool {
+    crate::items::is_intact_hoe(item)
+}
+
+pub const fn is_intact_axe(item: u16) -> bool {
+    crate::items::is_intact_axe(item)
 }
 
 /// Returns the vanilla/Horizon composter layer fill probability (`30`, `50`, `65`, or `85`%)

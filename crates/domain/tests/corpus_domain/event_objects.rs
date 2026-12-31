@@ -1538,7 +1538,7 @@ fn event_objects_pin_seed_and_boundary_outcomes() {
     );
 
     for (id, field) in [
-        ("unregistered-item-205", "item"),
+        ("unregistered-item-256", "item"),
         ("zero-count", "count"),
         ("nondurable-with-durability", "durability"),
     ] {

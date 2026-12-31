@@ -1,3 +1,4 @@
+mod equipment;
 mod survival;
 #[cfg(test)]
 mod tests;
@@ -6,7 +7,7 @@ pub(crate) mod visuals;
 use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
 
-use domain::items::ITEM_NONE;
+use domain::items::{ITEM_NONE, ITEM_SHIELD};
 use godot::classes::base_material_3d::{CullMode, TextureFilter, TextureParam, Transparency};
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
 use godot::classes::{
@@ -165,7 +166,19 @@ impl ViewmodelState {
             HeldItemShape::FlatItem => [0.0, (-12.0_f32).to_radians(), 0.0],
         };
 
-        if self.eating {
+        if self.eating && self.held_item == ITEM_SHIELD {
+            // Steady defensive guard pose raised across the lower front view.
+            pos = [
+                VIEWMODEL_BASE_POS[0] - 0.34,
+                VIEWMODEL_BASE_POS[1] + 0.12,
+                VIEWMODEL_BASE_POS[2] + 0.16,
+            ];
+            rot = [
+                (-6.0_f32).to_radians(),
+                (18.0_f32).to_radians(),
+                (-10.0_f32).to_radians(),
+            ];
+        } else if self.eating {
             let progress = (self.eat_elapsed / EAT_CYCLE_SECONDS).clamp(0.0, 1.0);
             let remaining_frac = 1.0 - progress;
             let jiggle = 1.0 - remaining_frac.powf(27.0);

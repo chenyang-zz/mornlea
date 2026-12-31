@@ -6,6 +6,7 @@ use domain::items::ITEM_ID_MAX;
 use godot::classes::{Image, ImageTexture, Texture2D, image::Format};
 use godot::prelude::*;
 
+mod equipment;
 mod font;
 mod meters;
 mod survival;
@@ -211,6 +212,7 @@ const fn concat_items() -> [(&'static str, Icon); ITEM_ID_MAX as usize] {
             + FIRE_ITEMS.len()
             + EXPLOSION_ITEMS.len()
             + LUMINOUS_ITEMS.len()
+            + equipment::EQUIPMENT_ITEMS.len()
             == ITEM_ID_MAX as usize
     );
     let mut out = [("", Icon::Flat(0)); ITEM_ID_MAX as usize];
@@ -264,6 +266,18 @@ const fn concat_items() -> [(&'static str, Icon); ITEM_ID_MAX as usize] {
             + EXPLOSION_ITEMS.len()
             + q] = LUMINOUS_ITEMS[q];
         q += 1;
+    }
+    let equip_offset = BASE_ITEMS.len()
+        + survival::SURVIVAL_ITEMS.len()
+        + GRAVITY_ITEMS.len()
+        + LEAF_LOOT_ITEMS.len()
+        + FIRE_ITEMS.len()
+        + EXPLOSION_ITEMS.len()
+        + LUMINOUS_ITEMS.len();
+    let mut r = 0;
+    while r < equipment::EQUIPMENT_ITEMS.len() {
+        out[equip_offset + r] = equipment::EQUIPMENT_ITEMS[r];
+        r += 1;
     }
     out
 }

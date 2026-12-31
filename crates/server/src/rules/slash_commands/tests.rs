@@ -598,7 +598,7 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
         "/dimension minecraft:depths",
         "/dimension depths extra",
         "/give 0 1",
-        "/give 205 1",
+        "/give 256 1",
         "/give flint_and_steel 2",
         "/give oak_sign 17",
         "/give lava_bucket 2",

@@ -148,6 +148,10 @@ impl DesktopInputState {
         self.secondary.eating()
     }
 
+    pub(crate) fn holding_empty_bucket(&self) -> bool {
+        self.secondary.holding_empty_bucket()
+    }
+
     pub(crate) fn leave_scene(&mut self) -> bool {
         let was_captured = self.release_cursor();
         *self = Self::default();
@@ -221,6 +225,10 @@ impl DesktopInputState {
         if should_resync {
             self.resync_look(confirmed.yaw(), confirmed.pitch());
         }
+    }
+
+    pub(crate) fn observe_cooldown(&mut self, cooldown: &domain::ItemCooldown) {
+        self.secondary.observe_cooldown(cooldown);
     }
 
     pub(crate) fn observe_inventory(&mut self, selected_slot: u8, stack: ItemStack) {

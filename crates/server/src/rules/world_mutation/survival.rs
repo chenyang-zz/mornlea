@@ -1,10 +1,7 @@
 use std::cell::RefCell;
 
 use domain::blocks::{BlockId, BlockState, state_of};
-use domain::items::{
-    ITEM_BONE_MEAL, ITEM_BROKEN_IRON_SHOVEL, ITEM_BROKEN_STONE_SHOVEL, ITEM_IRON_SHOVEL,
-    ITEM_STONE_SHOVEL,
-};
+use domain::items::{ITEM_BONE_MEAL, broken_item_form};
 use domain::{BlockPos, Dimension, FiniteVec3};
 use storage::ItemStack;
 
@@ -99,11 +96,7 @@ fn prepare_survival_interaction(
                     ..stack.clone()
                 }
             } else {
-                let broken = match stack.item {
-                    ITEM_STONE_SHOVEL => ITEM_BROKEN_STONE_SHOVEL,
-                    ITEM_IRON_SHOVEL => ITEM_BROKEN_IRON_SHOVEL,
-                    _ => return Err(REFUSAL),
-                };
+                let broken = broken_item_form(stack.item).ok_or(REFUSAL)?;
                 ItemStack::plain(broken, 1, 0)
             };
             let patch = InventoryPatch::try_new(actor, inventory, after).map_err(|_| REFUSAL)?;

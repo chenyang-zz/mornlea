@@ -1,0 +1,89 @@
+use domain::items::{
+    ITEM_BROKEN_DIAMOND_AXE, ITEM_BROKEN_DIAMOND_HOE, ITEM_BROKEN_DIAMOND_PICKAXE,
+    ITEM_BROKEN_DIAMOND_SHOVEL, ITEM_BROKEN_DIAMOND_SWORD, ITEM_BROKEN_GOLDEN_AXE,
+    ITEM_BROKEN_GOLDEN_HOE, ITEM_BROKEN_GOLDEN_PICKAXE, ITEM_BROKEN_GOLDEN_SHOVEL,
+    ITEM_BROKEN_GOLDEN_SWORD, ITEM_BROKEN_IRON_AXE, ITEM_BROKEN_STONE_AXE, ITEM_BROKEN_WOODEN_AXE,
+    ITEM_BROKEN_WOODEN_HOE, ITEM_BROKEN_WOODEN_PICKAXE, ITEM_BROKEN_WOODEN_SHOVEL,
+    ITEM_CHAINMAIL_BOOTS, ITEM_CHAINMAIL_CHESTPLATE, ITEM_CHAINMAIL_HELMET,
+    ITEM_CHAINMAIL_LEGGINGS, ITEM_DIAMOND_AXE, ITEM_DIAMOND_BOOTS, ITEM_DIAMOND_CHESTPLATE,
+    ITEM_DIAMOND_HELMET, ITEM_DIAMOND_HOE, ITEM_DIAMOND_LEGGINGS, ITEM_DIAMOND_PICKAXE,
+    ITEM_DIAMOND_SHOVEL, ITEM_DIAMOND_SWORD, ITEM_GOLDEN_AXE, ITEM_GOLDEN_BOOTS,
+    ITEM_GOLDEN_CHESTPLATE, ITEM_GOLDEN_HELMET, ITEM_GOLDEN_HOE, ITEM_GOLDEN_LEGGINGS,
+    ITEM_GOLDEN_PICKAXE, ITEM_GOLDEN_SHOVEL, ITEM_GOLDEN_SWORD, ITEM_IRON_AXE, ITEM_LEATHER_BOOTS,
+    ITEM_LEATHER_CHESTPLATE, ITEM_LEATHER_HELMET, ITEM_LEATHER_LEGGINGS, ITEM_MILK_BUCKET,
+    ITEM_SHIELD, ITEM_STONE_AXE, ITEM_STRING, ITEM_WOODEN_AXE, ITEM_WOODEN_HOE,
+    ITEM_WOODEN_PICKAXE, ITEM_WOODEN_SHOVEL,
+};
+
+use super::visuals::{HeldItemShape, HeldItemVisual, visual};
+
+pub(super) const fn equipment_item_visual(item_id: u16) -> Option<HeldItemVisual> {
+    use HeldItemShape::{FlatItem, Tool};
+    const WOOD: [f32; 3] = [0.70, 0.54, 0.32];
+    const WOOD_BROKEN: [f32; 3] = [0.52, 0.40, 0.24];
+    const STONE: [f32; 3] = [0.56, 0.56, 0.58];
+    const STONE_BROKEN: [f32; 3] = [0.42, 0.42, 0.44];
+    const IRON: [f32; 3] = [0.84, 0.85, 0.88];
+    const IRON_BROKEN: [f32; 3] = [0.62, 0.63, 0.66];
+    const GOLD: [f32; 3] = [0.95, 0.80, 0.30];
+    const GOLD_BROKEN: [f32; 3] = [0.70, 0.58, 0.20];
+    const DIAMOND: [f32; 3] = [0.34, 0.86, 0.90];
+    const DIAMOND_BROKEN: [f32; 3] = [0.22, 0.62, 0.66];
+    const LEATHER: [f32; 3] = [0.62, 0.38, 0.22];
+    const CHAINMAIL: [f32; 3] = [0.56, 0.60, 0.64];
+
+    match item_id {
+        ITEM_WOODEN_PICKAXE => visual(Tool, WOOD, 471),
+        ITEM_WOODEN_SHOVEL => visual(Tool, WOOD, 472),
+        ITEM_WOODEN_AXE => visual(Tool, WOOD, 473),
+        ITEM_WOODEN_HOE => visual(Tool, WOOD, 474),
+        ITEM_BROKEN_WOODEN_PICKAXE => visual(Tool, WOOD_BROKEN, 475),
+        ITEM_BROKEN_WOODEN_SHOVEL => visual(Tool, WOOD_BROKEN, 476),
+        ITEM_BROKEN_WOODEN_AXE => visual(Tool, WOOD_BROKEN, 477),
+        ITEM_BROKEN_WOODEN_HOE => visual(Tool, WOOD_BROKEN, 478),
+        ITEM_STONE_AXE => visual(Tool, STONE, 479),
+        ITEM_BROKEN_STONE_AXE => visual(Tool, STONE_BROKEN, 480),
+        ITEM_IRON_AXE => visual(Tool, IRON, 481),
+        ITEM_BROKEN_IRON_AXE => visual(Tool, IRON_BROKEN, 482),
+        ITEM_GOLDEN_SWORD => visual(Tool, GOLD, 483),
+        ITEM_GOLDEN_PICKAXE => visual(Tool, GOLD, 484),
+        ITEM_GOLDEN_SHOVEL => visual(Tool, GOLD, 485),
+        ITEM_GOLDEN_AXE => visual(Tool, GOLD, 486),
+        ITEM_GOLDEN_HOE => visual(Tool, GOLD, 487),
+        ITEM_BROKEN_GOLDEN_SWORD => visual(Tool, GOLD_BROKEN, 488),
+        ITEM_BROKEN_GOLDEN_PICKAXE => visual(Tool, GOLD_BROKEN, 489),
+        ITEM_BROKEN_GOLDEN_SHOVEL => visual(Tool, GOLD_BROKEN, 490),
+        ITEM_BROKEN_GOLDEN_AXE => visual(Tool, GOLD_BROKEN, 491),
+        ITEM_BROKEN_GOLDEN_HOE => visual(Tool, GOLD_BROKEN, 492),
+        ITEM_DIAMOND_SWORD => visual(Tool, DIAMOND, 493),
+        ITEM_DIAMOND_PICKAXE => visual(Tool, DIAMOND, 494),
+        ITEM_DIAMOND_SHOVEL => visual(Tool, DIAMOND, 495),
+        ITEM_DIAMOND_AXE => visual(Tool, DIAMOND, 496),
+        ITEM_DIAMOND_HOE => visual(Tool, DIAMOND, 497),
+        ITEM_BROKEN_DIAMOND_SWORD => visual(Tool, DIAMOND_BROKEN, 498),
+        ITEM_BROKEN_DIAMOND_PICKAXE => visual(Tool, DIAMOND_BROKEN, 499),
+        ITEM_BROKEN_DIAMOND_SHOVEL => visual(Tool, DIAMOND_BROKEN, 500),
+        ITEM_BROKEN_DIAMOND_AXE => visual(Tool, DIAMOND_BROKEN, 501),
+        ITEM_BROKEN_DIAMOND_HOE => visual(Tool, DIAMOND_BROKEN, 502),
+        ITEM_LEATHER_HELMET => visual(FlatItem, LEATHER, 503),
+        ITEM_LEATHER_CHESTPLATE => visual(FlatItem, LEATHER, 504),
+        ITEM_LEATHER_LEGGINGS => visual(FlatItem, LEATHER, 505),
+        ITEM_LEATHER_BOOTS => visual(FlatItem, LEATHER, 506),
+        ITEM_CHAINMAIL_HELMET => visual(FlatItem, CHAINMAIL, 507),
+        ITEM_CHAINMAIL_CHESTPLATE => visual(FlatItem, CHAINMAIL, 508),
+        ITEM_CHAINMAIL_LEGGINGS => visual(FlatItem, CHAINMAIL, 509),
+        ITEM_CHAINMAIL_BOOTS => visual(FlatItem, CHAINMAIL, 510),
+        ITEM_GOLDEN_HELMET => visual(FlatItem, GOLD, 511),
+        ITEM_GOLDEN_CHESTPLATE => visual(FlatItem, GOLD, 512),
+        ITEM_GOLDEN_LEGGINGS => visual(FlatItem, GOLD, 513),
+        ITEM_GOLDEN_BOOTS => visual(FlatItem, GOLD, 514),
+        ITEM_DIAMOND_HELMET => visual(FlatItem, DIAMOND, 515),
+        ITEM_DIAMOND_CHESTPLATE => visual(FlatItem, DIAMOND, 516),
+        ITEM_DIAMOND_LEGGINGS => visual(FlatItem, DIAMOND, 517),
+        ITEM_DIAMOND_BOOTS => visual(FlatItem, DIAMOND, 518),
+        ITEM_SHIELD => visual(Tool, [0.64, 0.48, 0.28], 519),
+        ITEM_MILK_BUCKET => visual(FlatItem, [0.95, 0.94, 0.90], 520),
+        ITEM_STRING => visual(FlatItem, [0.90, 0.89, 0.84], 521),
+        _ => None,
+    }
+}

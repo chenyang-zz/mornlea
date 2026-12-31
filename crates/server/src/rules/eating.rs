@@ -1,4 +1,4 @@
-use domain::items::ITEM_NONE;
+use domain::items::{ITEM_NONE, ITEM_SHIELD, SHIELD_RAISE_DELAY_TICKS};
 use domain::{HotbarSlot, SurvivalState, SurvivalStateParts};
 use storage::ItemStack;
 
@@ -7,7 +7,8 @@ use crate::core::contracts::{
     InventoryRecord, PhaseReport, RuleCall, RuleEffect, RulePhase, ServerError, SessionKey,
 };
 use crate::core::state::TickContext;
-use crate::rules::player_survival::{FoodData, food_properties};
+use crate::rules::player_survival::{ConsumeOutcome, FoodData, consume_spec};
+use crate::rules::shield;
 
 fn step_report(applied: bool) -> PhaseReport {
     PhaseReport {
@@ -67,7 +68,32 @@ fn settle_actor(
     if crate::rules::cooldowns::is_storage_stack_on_cooldown(&view, actor, &stack) {
         return stage_progress(ctx, runtime, None);
     }
-    let Some(props) = food_properties(stack.item) else {
+    if stack.item == ITEM_SHIELD {
+        if !shield::is_intact_shield(&stack) {
+            return stage_progress(ctx, runtime, None);
+        }
+        let ticks = match runtime.eating {
+            Some(progress)
+                if progress.slot == slot && progress.item == ITEM_SHIELD && progress.ticks != 0 =>
+            {
+                progress
+                    .ticks
+                    .saturating_add(1)
+                    .min(u16::from(SHIELD_RAISE_DELAY_TICKS))
+            }
+            _ => 1,
+        };
+        return stage_progress(
+            ctx,
+            runtime,
+            Some(EatingProgress {
+                slot,
+                item: ITEM_SHIELD,
+                ticks,
+            }),
+        );
+    }
+    let Some(spec) = consume_spec(stack.item) else {
         return stage_progress(ctx, runtime, None);
     };
     let hunger = record.survival.hunger();
@@ -77,7 +103,7 @@ fn settle_actor(
         exhaustion: runtime.exhaustion,
         timer: runtime.food_timer,
     };
-    if !food.needs_food() && !props.can_always_eat {
+    if !food.needs_food() && !spec.can_always_use {
         return stage_progress(ctx, runtime, None);
     }
     let eating_ticks = view
@@ -116,8 +142,8 @@ fn settle_actor(
             slot,
             stack,
             hunger,
-            hunger_gain: props.nutrition,
-            saturation_gain: props.saturation,
+            remainder: spec.remainder,
+            outcome: spec.outcome,
         },
     )
 }
@@ -143,8 +169,8 @@ struct CompletionRequest {
     slot: HotbarSlot,
     stack: ItemStack,
     hunger: u8,
-    hunger_gain: u8,
-    saturation_gain: f32,
+    remainder: Option<u16>,
+    outcome: ConsumeOutcome,
 }
 
 fn settle_completion(
@@ -158,8 +184,8 @@ fn settle_completion(
         slot,
         stack,
         hunger,
-        hunger_gain,
-        saturation_gain,
+        remainder,
+        outcome,
     } = request;
     const STAGE: ServerError = ServerError::InvalidInput { field: "eating" };
     let index = usize::from(slot.get());
@@ -167,61 +193,80 @@ fn settle_completion(
         return stage_progress(ctx, runtime, None);
     }
     let mut after = inventory.clone();
-    let mut consumed = stack.clone();
-    consumed.count -= 1;
-    if consumed.count == 0 {
-        consumed = ItemStack::EMPTY;
-    }
-    after.slots[index] = consumed;
-    let mut food = FoodData {
-        food: hunger,
-        saturation: runtime.saturation,
-        exhaustion: runtime.exhaustion,
-        timer: runtime.food_timer,
+    let replacement = if let Some(remainder_item) = remainder {
+        ItemStack::with_components(remainder_item, 1, 0, stack.components.clone())
+    } else {
+        let mut consumed = stack.clone();
+        consumed.count -= 1;
+        if consumed.count == 0 {
+            ItemStack::EMPTY
+        } else {
+            consumed
+        }
     };
-    food.eat_properties(hunger_gain, saturation_gain);
-    let survival = SurvivalState::try_new(SurvivalStateParts {
-        health: record.survival.health(),
-        hunger: food.food,
-        oxygen: record.survival.oxygen(),
-        saturation_zero: food.saturation == 0.0,
-        armor_points: record.survival.armor_points(),
-        attack_ticker: record.survival.attack_ticker(),
-        freeze_ticks: record.survival.freeze_ticks(),
-    })
-    .map_err(|_| STAGE)?;
-    let ActorBody::Player(mut save) = record.body.clone() else {
-        return Err(ServerError::Internal {
-            invariant: "eating settlement body",
-        });
-    };
-    save.hunger = food.food;
-    save.saturation = food.saturation;
-    let settled = ActorRecord::try_new(
-        record.key,
-        record.lifecycle,
-        record.dimension,
-        record.motion,
-        record.look,
-        survival,
-        ActorBody::Player(save),
-    )
-    .map_err(|_| STAGE)?;
+    after.slots[index] = replacement;
     let ActorKey::Player(session) = record.key else {
         return Err(ServerError::Internal {
             invariant: "eating player identity",
         });
     };
-    runtime.saturation = food.saturation;
+    let settled = match outcome {
+        ConsumeOutcome::Food {
+            nutrition,
+            saturation,
+        } => {
+            let mut food = FoodData {
+                food: hunger,
+                saturation: runtime.saturation,
+                exhaustion: runtime.exhaustion,
+                timer: runtime.food_timer,
+            };
+            food.eat_properties(nutrition, saturation);
+            let survival = SurvivalState::try_new(SurvivalStateParts {
+                health: record.survival.health(),
+                hunger: food.food,
+                oxygen: record.survival.oxygen(),
+                saturation_zero: food.saturation == 0.0,
+                armor_points: record.survival.armor_points(),
+                attack_ticker: record.survival.attack_ticker(),
+                freeze_ticks: record.survival.freeze_ticks(),
+            })
+            .map_err(|_| STAGE)?;
+            let ActorBody::Player(mut save) = record.body.clone() else {
+                return Err(ServerError::Internal {
+                    invariant: "eating settlement body",
+                });
+            };
+            save.hunger = food.food;
+            save.saturation = food.saturation;
+            runtime.saturation = food.saturation;
+            Some(
+                ActorRecord::try_new(
+                    record.key,
+                    record.lifecycle,
+                    record.dimension,
+                    record.motion,
+                    record.look,
+                    survival,
+                    ActorBody::Player(save),
+                )
+                .map_err(|_| STAGE)?,
+            )
+        }
+        // Status effects runtime is not yet implemented; milk clears no food stats.
+        ConsumeOutcome::MilkBucket => None,
+    };
     runtime.eating = None;
     let started = crate::rules::cooldowns::apply_stack_cooldown_to_runtime(&mut runtime, &stack)?;
     let patch = InventoryPatch::try_new(record.key, inventory, after).map_err(|_| STAGE)?;
-    ctx.stage(RuleEffect::Compound(vec![
-        RuleEffect::Inventory(patch),
-        RuleEffect::Actor(settled),
-        RuleEffect::Runtime(runtime),
-    ]))
-    .map_err(|_| STAGE)?;
+    let mut effects = Vec::with_capacity(3);
+    effects.push(RuleEffect::Inventory(patch));
+    if let Some(actor_record) = settled {
+        effects.push(RuleEffect::Actor(actor_record));
+    }
+    effects.push(RuleEffect::Runtime(runtime));
+    ctx.stage(RuleEffect::Compound(effects))
+        .map_err(|_| STAGE)?;
     if let Some((group, duration_ticks)) = started {
         crate::rules::cooldowns::emit_cooldown(ctx, session, group, duration_ticks)?;
     }

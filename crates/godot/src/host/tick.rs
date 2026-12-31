@@ -69,6 +69,38 @@ impl MornleaFeatureHost {
         hud_settings::cycle_indicator()
     }
 
+    pub(crate) fn has_milkable_cow_along_ray(
+        &self,
+        look: domain::LookAngles,
+        block_hit: Option<domain::BlockPos>,
+    ) -> bool {
+        let mut eye = None;
+        let mut entities = None;
+        for (_, instance) in &self.instances {
+            match instance {
+                super::mounted::MountedFeature::PlayerView(pv) => {
+                    eye = pv.bind().live_melee_ray().map(|(pos, _, _)| pos);
+                }
+                super::mounted::MountedFeature::Actors(actors) => {
+                    entities =
+                        actors.try_get_node_as::<MornleaEntityPresentation>("EntityPresentation");
+                }
+                _ => {}
+            }
+        }
+        let (Some(eye), Some(entities)) = (eye, entities) else {
+            return false;
+        };
+        let dir = crate::features::camera::perspective::look_forward(look.yaw(), look.pitch());
+        let mut max_dist = ::client::presentation::FiniteRay::MAX_REACH;
+        if let Some(pos) = block_hit {
+            max_dist = crate::hud::attack::clamp_melee_reach_for_block(eye, dir, pos, max_dist);
+        }
+        entities
+            .bind()
+            .has_milkable_cow_along_ray(eye, dir, max_dist)
+    }
+
     pub(crate) fn live_hud_signals(&self, check_living_target: bool) -> HostHudSignals {
         let settings = hud_settings::current();
         let blocks_hotbar = self.ui_mode.blocks_hud_hotbar();

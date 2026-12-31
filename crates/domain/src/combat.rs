@@ -1,6 +1,10 @@
 use crate::items::{
-    ITEM_IRON_HOE, ITEM_IRON_PICKAXE, ITEM_IRON_SHOVEL, ITEM_IRON_SWORD, ITEM_STONE_HOE,
-    ITEM_STONE_PICKAXE, ITEM_STONE_SHOVEL, ITEM_STONE_SWORD, ITEM_WOODEN_SWORD,
+    ITEM_DIAMOND_AXE, ITEM_DIAMOND_HOE, ITEM_DIAMOND_PICKAXE, ITEM_DIAMOND_SHOVEL,
+    ITEM_DIAMOND_SWORD, ITEM_GOLDEN_AXE, ITEM_GOLDEN_HOE, ITEM_GOLDEN_PICKAXE, ITEM_GOLDEN_SHOVEL,
+    ITEM_GOLDEN_SWORD, ITEM_IRON_AXE, ITEM_IRON_HOE, ITEM_IRON_PICKAXE, ITEM_IRON_SHOVEL,
+    ITEM_IRON_SWORD, ITEM_STONE_AXE, ITEM_STONE_HOE, ITEM_STONE_PICKAXE, ITEM_STONE_SHOVEL,
+    ITEM_STONE_SWORD, ITEM_WOODEN_AXE, ITEM_WOODEN_HOE, ITEM_WOODEN_PICKAXE, ITEM_WOODEN_SHOVEL,
+    ITEM_WOODEN_SWORD,
 };
 
 pub const BASE_ATTACK_SPEED: f64 = 4.0;
@@ -14,59 +18,58 @@ pub struct WeaponStats {
     pub durability_wear: u16,
 }
 
+const fn stats(damage: f32, attack_speed: f64, durability_wear: u16) -> WeaponStats {
+    WeaponStats {
+        damage,
+        attack_speed,
+        durability_wear,
+    }
+}
+
 pub fn weapon_stats(item: u16) -> WeaponStats {
     match item {
-        ITEM_WOODEN_SWORD => WeaponStats {
-            damage: 4.0,
-            attack_speed: 1.6,
-            durability_wear: 1,
-        },
-        ITEM_STONE_SWORD => WeaponStats {
-            damage: 5.0,
-            attack_speed: 1.6,
-            durability_wear: 1,
-        },
-        ITEM_IRON_SWORD => WeaponStats {
-            damage: 6.0,
-            attack_speed: 1.6,
-            durability_wear: 1,
-        },
-        ITEM_STONE_PICKAXE => WeaponStats {
-            damage: 3.0,
-            attack_speed: 1.2,
-            durability_wear: 2,
-        },
-        ITEM_IRON_PICKAXE => WeaponStats {
-            damage: 4.0,
-            attack_speed: 1.2,
-            durability_wear: 2,
-        },
-        ITEM_STONE_HOE => WeaponStats {
-            damage: 1.0,
-            attack_speed: 2.0,
-            durability_wear: 2,
-        },
-        ITEM_IRON_HOE => WeaponStats {
-            damage: 1.0,
-            attack_speed: 3.0,
-            durability_wear: 2,
-        },
-        ITEM_STONE_SHOVEL => WeaponStats {
-            damage: 3.5,
-            attack_speed: 1.0,
-            durability_wear: 2,
-        },
-        ITEM_IRON_SHOVEL => WeaponStats {
-            damage: 4.5,
-            attack_speed: 1.0,
-            durability_wear: 2,
-        },
-        _ => WeaponStats {
-            damage: 1.0,
-            attack_speed: BASE_ATTACK_SPEED,
-            durability_wear: 0,
-        },
+        ITEM_WOODEN_SWORD => stats(4.0, 1.6, 1),
+        ITEM_STONE_SWORD => stats(5.0, 1.6, 1),
+        ITEM_IRON_SWORD => stats(6.0, 1.6, 1),
+        ITEM_GOLDEN_SWORD => stats(4.0, 1.6, 1),
+        ITEM_DIAMOND_SWORD => stats(7.0, 1.6, 1),
+        ITEM_WOODEN_AXE => stats(7.0, 0.8, 2),
+        ITEM_STONE_AXE => stats(9.0, 0.8, 2),
+        ITEM_IRON_AXE => stats(9.0, 0.9, 2),
+        ITEM_GOLDEN_AXE => stats(7.0, 1.0, 2),
+        ITEM_DIAMOND_AXE => stats(9.0, 1.0, 2),
+        ITEM_WOODEN_PICKAXE => stats(2.0, 1.2, 2),
+        ITEM_STONE_PICKAXE => stats(3.0, 1.2, 2),
+        ITEM_IRON_PICKAXE => stats(4.0, 1.2, 2),
+        ITEM_GOLDEN_PICKAXE => stats(2.0, 1.2, 2),
+        ITEM_DIAMOND_PICKAXE => stats(5.0, 1.2, 2),
+        ITEM_WOODEN_SHOVEL => stats(2.5, 1.0, 2),
+        ITEM_STONE_SHOVEL => stats(3.5, 1.0, 2),
+        ITEM_IRON_SHOVEL => stats(4.5, 1.0, 2),
+        ITEM_GOLDEN_SHOVEL => stats(2.5, 1.0, 2),
+        ITEM_DIAMOND_SHOVEL => stats(5.5, 1.0, 2),
+        ITEM_WOODEN_HOE => stats(1.0, 1.0, 2),
+        ITEM_STONE_HOE => stats(1.0, 2.0, 2),
+        ITEM_IRON_HOE => stats(1.0, 3.0, 2),
+        ITEM_GOLDEN_HOE => stats(1.0, 1.0, 2),
+        ITEM_DIAMOND_HOE => stats(1.0, 4.0, 2),
+        _ => stats(1.0, BASE_ATTACK_SPEED, 0),
     }
+}
+
+/// Returns whether a horizontal vector pointing toward the threat lies inside the
+/// 180-degree frontal arc covered by a raised shield.
+pub fn shield_blocks_horizontal(defender_yaw: f32, incoming_dx: f32, incoming_dz: f32) -> bool {
+    if !defender_yaw.is_finite() || !incoming_dx.is_finite() || !incoming_dz.is_finite() {
+        return false;
+    }
+    if incoming_dx * incoming_dx + incoming_dz * incoming_dz < 1e-12 {
+        return true;
+    }
+    // Matches engine::native::raycast::look_direction horizontal forward components.
+    let forward_x = -defender_yaw.sin();
+    let forward_z = -defender_yaw.cos();
+    forward_x * incoming_dx + forward_z * incoming_dz >= 0.0
 }
 
 pub fn attack_strength_delay(attack_speed: f64) -> f32 {
@@ -146,12 +149,28 @@ mod tests {
             (ITEM_WOODEN_SWORD, 4.0, 1.6, 1),
             (ITEM_STONE_SWORD, 5.0, 1.6, 1),
             (ITEM_IRON_SWORD, 6.0, 1.6, 1),
+            (ITEM_GOLDEN_SWORD, 4.0, 1.6, 1),
+            (ITEM_DIAMOND_SWORD, 7.0, 1.6, 1),
+            (ITEM_WOODEN_AXE, 7.0, 0.8, 2),
+            (ITEM_STONE_AXE, 9.0, 0.8, 2),
+            (ITEM_IRON_AXE, 9.0, 0.9, 2),
+            (ITEM_GOLDEN_AXE, 7.0, 1.0, 2),
+            (ITEM_DIAMOND_AXE, 9.0, 1.0, 2),
+            (ITEM_WOODEN_PICKAXE, 2.0, 1.2, 2),
             (ITEM_STONE_PICKAXE, 3.0, 1.2, 2),
             (ITEM_IRON_PICKAXE, 4.0, 1.2, 2),
-            (ITEM_STONE_HOE, 1.0, 2.0, 2),
-            (ITEM_IRON_HOE, 1.0, 3.0, 2),
+            (ITEM_GOLDEN_PICKAXE, 2.0, 1.2, 2),
+            (ITEM_DIAMOND_PICKAXE, 5.0, 1.2, 2),
+            (ITEM_WOODEN_SHOVEL, 2.5, 1.0, 2),
             (ITEM_STONE_SHOVEL, 3.5, 1.0, 2),
             (ITEM_IRON_SHOVEL, 4.5, 1.0, 2),
+            (ITEM_GOLDEN_SHOVEL, 2.5, 1.0, 2),
+            (ITEM_DIAMOND_SHOVEL, 5.5, 1.0, 2),
+            (ITEM_WOODEN_HOE, 1.0, 1.0, 2),
+            (ITEM_STONE_HOE, 1.0, 2.0, 2),
+            (ITEM_IRON_HOE, 1.0, 3.0, 2),
+            (ITEM_GOLDEN_HOE, 1.0, 1.0, 2),
+            (ITEM_DIAMOND_HOE, 1.0, 4.0, 2),
             (ITEM_NONE, 1.0, BASE_ATTACK_SPEED, 0),
             (ITEM_STONE, 1.0, BASE_ATTACK_SPEED, 0),
         ] {
@@ -174,5 +193,12 @@ mod tests {
             attack_strength_scale(u32::from(MAX_ATTACK_TICKER), 0.0, 1.0),
             1.0
         );
+        // yaw 0 faces -Z; +X is perpendicular.
+        assert!(shield_blocks_horizontal(0.0, 0.0, -1.0));
+        assert!(shield_blocks_horizontal(0.0, 1.0, 0.0));
+        assert!(shield_blocks_horizontal(0.0, 0.0, 0.0));
+        assert!(!shield_blocks_horizontal(0.0, 0.0, 1.0));
+        assert!(!shield_blocks_horizontal(f32::NAN, 0.0, -1.0));
+        assert!(!shield_blocks_horizontal(0.0, f32::INFINITY, -1.0));
     }
 }

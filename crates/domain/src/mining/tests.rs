@@ -168,7 +168,8 @@ fn horizon_ground_tick_counts_and_harvest_rules() {
         (RED_MUSHROOM, ITEM_NONE, 1, 1, true),
         (PUMPKIN, ITEM_NONE, 30, 30, true),
         (MELON, ITEM_NONE, 30, 30, true),
-        (OBSIDIAN, ITEM_IRON_PICKAXE, 251, 250, true),
+        (OBSIDIAN, ITEM_IRON_PICKAXE, 834, 834, false),
+        (OBSIDIAN, crate::items::ITEM_DIAMOND_PICKAXE, 188, 188, true),
         (BASALT, ITEM_NONE, 125, 125, false),
         (BASALT, ITEM_STONE_PICKAXE, 10, 10, true),
         (SOUL_SOIL, ITEM_NONE, 15, 15, true),
@@ -206,7 +207,14 @@ fn horizon_ground_tick_counts_and_harvest_rules() {
         (SHROOMLIGHT, ITEM_IRON_HOE, 5, 5, true),
         (MAGMA_BLOCK, ITEM_NONE, 50, 51, false),
         (MAGMA_BLOCK, ITEM_STONE_PICKAXE, 4, 4, true),
-        (CRYING_OBSIDIAN, ITEM_IRON_PICKAXE, 251, 250, true),
+        (CRYING_OBSIDIAN, ITEM_IRON_PICKAXE, 834, 834, false),
+        (
+            CRYING_OBSIDIAN,
+            crate::items::ITEM_DIAMOND_PICKAXE,
+            188,
+            188,
+            true,
+        ),
     ];
     for (block, held, formula_ticks, loop_ticks, expected_harvest) in cases {
         let spec = block_mining_spec(block);
@@ -243,10 +251,43 @@ fn horizon_ground_tick_counts_and_harvest_rules() {
         assert!(!has_correct_tool_for_drops(unbreakable, ITEM_IRON_PICKAXE));
     }
     assert!(!has_correct_tool_for_drops(OBSIDIAN, ITEM_STONE_PICKAXE));
+    assert!(!has_correct_tool_for_drops(OBSIDIAN, ITEM_IRON_PICKAXE));
+    assert!(has_correct_tool_for_drops(
+        OBSIDIAN,
+        crate::items::ITEM_DIAMOND_PICKAXE
+    ));
     assert!(!has_correct_tool_for_drops(
         CRYING_OBSIDIAN,
         ITEM_STONE_PICKAXE
     ));
+    assert!(!has_correct_tool_for_drops(
+        CRYING_OBSIDIAN,
+        ITEM_IRON_PICKAXE
+    ));
+    assert!(has_correct_tool_for_drops(
+        CRYING_OBSIDIAN,
+        crate::items::ITEM_DIAMOND_PICKAXE
+    ));
+    assert_eq!(
+        tool_speed(crate::blocks::STONE, crate::items::ITEM_GOLDEN_PICKAXE),
+        12.0
+    );
+    assert!(!has_correct_tool_for_drops(
+        crate::blocks::IRON_ORE,
+        crate::items::ITEM_GOLDEN_PICKAXE
+    ));
+    for (axe, expected_speed) in [
+        (crate::items::ITEM_WOODEN_AXE, 2.0),
+        (crate::items::ITEM_STONE_AXE, 4.0),
+        (crate::items::ITEM_IRON_AXE, 6.0),
+        (crate::items::ITEM_GOLDEN_AXE, 12.0),
+        (crate::items::ITEM_DIAMOND_AXE, 8.0),
+    ] {
+        assert_eq!(tool_speed(crate::blocks::OAK_LOG, axe), expected_speed);
+        assert_eq!(tool_speed(crate::blocks::OAK_PLANKS, axe), expected_speed);
+        assert_eq!(tool_speed(crate::blocks::CHEST, axe), expected_speed);
+        assert_eq!(tool_speed(crate::blocks::WORKBENCH, axe), expected_speed);
+    }
     assert!(!block_mining_spec(BLUE_ICE).drops_without_silk_touch);
     assert!(!block_mining_spec(FIRE).drops_without_silk_touch);
     assert!(!block_mining_spec(SOUL_FIRE).drops_without_silk_touch);

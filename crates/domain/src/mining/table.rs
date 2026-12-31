@@ -1,7 +1,11 @@
 use crate::blocks::{BlockId, DyeColor, WoodSpecies, block_id};
 use crate::items::{
-    ITEM_IRON_HOE, ITEM_IRON_PICKAXE, ITEM_IRON_SHOVEL, ITEM_IRON_SWORD, ITEM_SHEARS,
-    ITEM_STONE_HOE, ITEM_STONE_PICKAXE, ITEM_STONE_SHOVEL, ITEM_STONE_SWORD, ITEM_WOODEN_SWORD,
+    ITEM_DIAMOND_AXE, ITEM_DIAMOND_HOE, ITEM_DIAMOND_PICKAXE, ITEM_DIAMOND_SHOVEL,
+    ITEM_DIAMOND_SWORD, ITEM_GOLDEN_AXE, ITEM_GOLDEN_HOE, ITEM_GOLDEN_PICKAXE, ITEM_GOLDEN_SHOVEL,
+    ITEM_GOLDEN_SWORD, ITEM_IRON_AXE, ITEM_IRON_HOE, ITEM_IRON_PICKAXE, ITEM_IRON_SHOVEL,
+    ITEM_IRON_SWORD, ITEM_SHEARS, ITEM_STONE_AXE, ITEM_STONE_HOE, ITEM_STONE_PICKAXE,
+    ITEM_STONE_SHOVEL, ITEM_STONE_SWORD, ITEM_WOODEN_AXE, ITEM_WOODEN_HOE, ITEM_WOODEN_PICKAXE,
+    ITEM_WOODEN_SHOVEL, ITEM_WOODEN_SWORD,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -19,6 +23,7 @@ pub enum ToolTier {
     Hand = 0,
     Stone = 1,
     Iron = 2,
+    Diamond = 3,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -218,7 +223,7 @@ const fn build_table() -> [BlockMiningSpec; BlockId::COUNT] {
         BlockMiningSpec::required(5.0, ToolKind::Pickaxe, ToolTier::Hand);
     table[BlockId::WhiteCarpet.index()] = BlockMiningSpec::basic(0.1, ToolKind::None);
     table[BlockId::Obsidian.index()] =
-        BlockMiningSpec::required(50.0, ToolKind::Pickaxe, ToolTier::Iron);
+        BlockMiningSpec::required(50.0, ToolKind::Pickaxe, ToolTier::Diamond);
     table[BlockId::Basalt.index()] =
         BlockMiningSpec::required(1.25, ToolKind::Pickaxe, ToolTier::Hand);
     table[BlockId::SoulSoil.index()] = BlockMiningSpec::basic(0.5, ToolKind::Shovel);
@@ -306,7 +311,7 @@ const fn build_table() -> [BlockMiningSpec; BlockId::COUNT] {
     table[BlockId::MagmaBlock.index()] =
         BlockMiningSpec::required(0.5, ToolKind::Pickaxe, ToolTier::Hand);
     table[BlockId::CryingObsidian.index()] =
-        BlockMiningSpec::required(50.0, ToolKind::Pickaxe, ToolTier::Iron);
+        BlockMiningSpec::required(50.0, ToolKind::Pickaxe, ToolTier::Diamond);
     table
 }
 
@@ -321,58 +326,41 @@ struct ToolSpec {
     sword: bool,
 }
 
+const fn make_tool(kind: ToolKind, tier: ToolTier, speed: f32) -> ToolSpec {
+    ToolSpec {
+        kind,
+        tier,
+        speed,
+        damage_per_block: 1,
+        sword: false,
+    }
+}
+
 const fn tool_spec(item: u16) -> ToolSpec {
     match item {
-        ITEM_STONE_PICKAXE => ToolSpec {
-            kind: ToolKind::Pickaxe,
-            tier: ToolTier::Stone,
-            speed: 4.0,
-            damage_per_block: 1,
-            sword: false,
-        },
-        ITEM_IRON_PICKAXE => ToolSpec {
-            kind: ToolKind::Pickaxe,
-            tier: ToolTier::Iron,
-            speed: 6.0,
-            damage_per_block: 1,
-            sword: false,
-        },
-        ITEM_STONE_HOE => ToolSpec {
-            kind: ToolKind::Hoe,
-            tier: ToolTier::Stone,
-            speed: 4.0,
-            damage_per_block: 1,
-            sword: false,
-        },
-        ITEM_IRON_HOE => ToolSpec {
-            kind: ToolKind::Hoe,
-            tier: ToolTier::Iron,
-            speed: 6.0,
-            damage_per_block: 1,
-            sword: false,
-        },
-        ITEM_STONE_SHOVEL => ToolSpec {
-            kind: ToolKind::Shovel,
-            tier: ToolTier::Stone,
-            speed: 4.0,
-            damage_per_block: 1,
-            sword: false,
-        },
-        ITEM_IRON_SHOVEL => ToolSpec {
-            kind: ToolKind::Shovel,
-            tier: ToolTier::Iron,
-            speed: 6.0,
-            damage_per_block: 1,
-            sword: false,
-        },
-        ITEM_SHEARS => ToolSpec {
-            kind: ToolKind::Shears,
-            tier: ToolTier::Hand,
-            speed: 5.0,
-            damage_per_block: 1,
-            sword: false,
-        },
-        ITEM_WOODEN_SWORD | ITEM_STONE_SWORD | ITEM_IRON_SWORD => ToolSpec {
+        ITEM_WOODEN_PICKAXE => make_tool(ToolKind::Pickaxe, ToolTier::Hand, 2.0),
+        ITEM_STONE_PICKAXE => make_tool(ToolKind::Pickaxe, ToolTier::Stone, 4.0),
+        ITEM_IRON_PICKAXE => make_tool(ToolKind::Pickaxe, ToolTier::Iron, 6.0),
+        ITEM_GOLDEN_PICKAXE => make_tool(ToolKind::Pickaxe, ToolTier::Hand, 12.0),
+        ITEM_DIAMOND_PICKAXE => make_tool(ToolKind::Pickaxe, ToolTier::Diamond, 8.0),
+        ITEM_WOODEN_HOE => make_tool(ToolKind::Hoe, ToolTier::Hand, 2.0),
+        ITEM_STONE_HOE => make_tool(ToolKind::Hoe, ToolTier::Stone, 4.0),
+        ITEM_IRON_HOE => make_tool(ToolKind::Hoe, ToolTier::Iron, 6.0),
+        ITEM_GOLDEN_HOE => make_tool(ToolKind::Hoe, ToolTier::Hand, 12.0),
+        ITEM_DIAMOND_HOE => make_tool(ToolKind::Hoe, ToolTier::Diamond, 8.0),
+        ITEM_WOODEN_SHOVEL => make_tool(ToolKind::Shovel, ToolTier::Hand, 2.0),
+        ITEM_STONE_SHOVEL => make_tool(ToolKind::Shovel, ToolTier::Stone, 4.0),
+        ITEM_IRON_SHOVEL => make_tool(ToolKind::Shovel, ToolTier::Iron, 6.0),
+        ITEM_GOLDEN_SHOVEL => make_tool(ToolKind::Shovel, ToolTier::Hand, 12.0),
+        ITEM_DIAMOND_SHOVEL => make_tool(ToolKind::Shovel, ToolTier::Diamond, 8.0),
+        ITEM_WOODEN_AXE => make_tool(ToolKind::Axe, ToolTier::Hand, 2.0),
+        ITEM_STONE_AXE => make_tool(ToolKind::Axe, ToolTier::Stone, 4.0),
+        ITEM_IRON_AXE => make_tool(ToolKind::Axe, ToolTier::Iron, 6.0),
+        ITEM_GOLDEN_AXE => make_tool(ToolKind::Axe, ToolTier::Hand, 12.0),
+        ITEM_DIAMOND_AXE => make_tool(ToolKind::Axe, ToolTier::Diamond, 8.0),
+        ITEM_SHEARS => make_tool(ToolKind::Shears, ToolTier::Hand, 5.0),
+        ITEM_WOODEN_SWORD | ITEM_STONE_SWORD | ITEM_IRON_SWORD | ITEM_GOLDEN_SWORD
+        | ITEM_DIAMOND_SWORD => ToolSpec {
             kind: ToolKind::None,
             tier: ToolTier::Hand,
             speed: 1.0,
@@ -387,10 +375,6 @@ const fn tool_spec(item: u16) -> ToolSpec {
             sword: false,
         },
     }
-}
-
-pub const fn tool_kind(item: u16) -> ToolKind {
-    tool_spec(item).kind
 }
 
 pub const fn block_mining_spec(block: u16) -> BlockMiningSpec {

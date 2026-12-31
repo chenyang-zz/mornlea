@@ -27,7 +27,7 @@ use companions::{CompanionEvent, CompanionPoolState, CompanionVisuals};
 use drops::{DropPoolState, DropVisuals};
 use falling_blocks::{FallingBlockPoolState, FallingBlockVisuals};
 use interpolate::{SmoothPose, actor_dimension_i64, finite_angle, finite_pos};
-use mobs::{MobPoolState, MobVisuals};
+use mobs::{MobPoolState, MobVisuals, PassiveArchetype};
 use name_tags::{NameTagKey, NameTagPoolState, NameTagVisuals};
 use primed_tnt::{PrimedTntPoolState, PrimedTntVisuals};
 use projectiles::{ProjectilePoolState, ProjectileVisuals};
@@ -102,6 +102,31 @@ impl EntityPresentationState {
             .remote_tracks
             .values()
             .any(|t| t.dimension == dim && hits(t.pose.current_pos, 0.3, 1.8))
+    }
+
+    pub(crate) fn has_milkable_cow_along_ray(
+        &self,
+        eye: [f32; 3],
+        dir: [f32; 3],
+        max_dist: f32,
+    ) -> bool {
+        let Some(dim) = self.viewer_dimension else {
+            return false;
+        };
+        self.mobs.passives().iter().any(|(_, e)| {
+            e.dimension == dim
+                && e.archetype == PassiveArchetype::Cow
+                && e.health != Some(0)
+                && ray_hits_aabb_within(
+                    eye,
+                    dir,
+                    e.pose.current_pos,
+                    e.archetype.half_width(),
+                    e.archetype.height(),
+                    max_dist,
+                )
+                .is_some()
+        })
     }
 
     pub(crate) fn apply_frame(&mut self, frame: &PresentationFrame) -> Result<(), String> {
@@ -418,5 +443,14 @@ impl MornleaEntityPresentation {
         max_dist: f32,
     ) -> bool {
         self.active && self.state.has_living_target_along_ray(eye, dir, max_dist)
+    }
+
+    pub(crate) fn has_milkable_cow_along_ray(
+        &self,
+        eye: [f32; 3],
+        dir: [f32; 3],
+        max_dist: f32,
+    ) -> bool {
+        self.active && self.state.has_milkable_cow_along_ray(eye, dir, max_dist)
     }
 }

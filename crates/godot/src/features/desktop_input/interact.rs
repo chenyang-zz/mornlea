@@ -1,5 +1,5 @@
 use ::client::CrosshairTarget;
-use ::client::input::{ClientIntent, ContainerToken, CraftingViewToken, InputAction};
+use ::client::input::ClientIntent;
 use domain::blocks::{BlockId, DIRT, GRASS, block_id};
 use domain::items::{
     ITEM_ACACIA_LEAVES, ITEM_ACACIA_LOG, ITEM_ACACIA_PLANKS, ITEM_ACACIA_SAPLING, ITEM_ALLIUM,
@@ -10,23 +10,22 @@ use domain::items::{
     ITEM_COBBLESTONE_WALL, ITEM_COOKED_BEEF, ITEM_CORNFLOWER, ITEM_DANDELION, ITEM_DEEPSLATE,
     ITEM_DIRT, ITEM_DOOR, ITEM_DRAGON_EGG, ITEM_EMPTY_BUCKET, ITEM_FERN, ITEM_FLINT_AND_STEEL,
     ITEM_FURNACE, ITEM_GLASS, ITEM_GLASS_PANE, ITEM_GRASS, ITEM_GRAVEL, ITEM_IRON_BARS,
-    ITEM_IRON_BLOCK, ITEM_IRON_HOE, ITEM_JUNGLE_LEAVES, ITEM_JUNGLE_LOG, ITEM_JUNGLE_PLANKS,
-    ITEM_JUNGLE_SAPLING, ITEM_LADDER, ITEM_LAVA_BUCKET, ITEM_LEAVES, ITEM_LIGHT_BLOCK,
-    ITEM_LILY_OF_THE_VALLEY, ITEM_MELON, ITEM_MELON_SLICE, ITEM_MOSSY_COBBLESTONE, ITEM_NETHERRACK,
+    ITEM_IRON_BLOCK, ITEM_JUNGLE_LEAVES, ITEM_JUNGLE_LOG, ITEM_JUNGLE_PLANKS, ITEM_JUNGLE_SAPLING,
+    ITEM_LADDER, ITEM_LAVA_BUCKET, ITEM_LEAVES, ITEM_LIGHT_BLOCK, ITEM_LILY_OF_THE_VALLEY,
+    ITEM_MELON, ITEM_MELON_SLICE, ITEM_MILK_BUCKET, ITEM_MOSSY_COBBLESTONE, ITEM_NETHERRACK,
     ITEM_NONE, ITEM_OAK_FENCE, ITEM_OAK_FENCE_GATE, ITEM_OAK_LOG, ITEM_OAK_PLANKS, ITEM_OAK_SLAB,
     ITEM_OAK_STAIRS, ITEM_OAK_TRAPDOOR, ITEM_OBSIDIAN, ITEM_OXEYE_DAISY, ITEM_POINTED_DRIPSTONE,
     ITEM_POISONOUS_POTATO, ITEM_POPPY, ITEM_POTATO, ITEM_PUMPKIN, ITEM_RAW_BEEF, ITEM_RED_MUSHROOM,
-    ITEM_RED_SAND, ITEM_ROOF_TILE, ITEM_ROTTEN_FLESH, ITEM_SAND, ITEM_SAPLING, ITEM_SMOOTH_STONE,
-    ITEM_SNOW_BLOCK, ITEM_SOUL_SOIL, ITEM_SPRUCE_LEAVES, ITEM_SPRUCE_LOG, ITEM_SPRUCE_PLANKS,
-    ITEM_SPRUCE_SAPLING, ITEM_STONE, ITEM_STONE_BRICK, ITEM_STONE_HOE, ITEM_SUGAR_CANE, ITEM_TNT,
-    ITEM_TORCH, ITEM_WATER_BUCKET, ITEM_WHEAT_SEEDS, ITEM_WHITE_CARPET, ITEM_WHITE_CONCRETE,
-    ITEM_WHITE_CONCRETE_POWDER, ITEM_WHITE_WOOL, ITEM_WORKBENCH, ItemStack, armor_slot_for_item,
+    ITEM_RED_SAND, ITEM_ROOF_TILE, ITEM_ROTTEN_FLESH, ITEM_SAND, ITEM_SAPLING, ITEM_SHIELD,
+    ITEM_SMOOTH_STONE, ITEM_SNOW_BLOCK, ITEM_SOUL_SOIL, ITEM_SPRUCE_LEAVES, ITEM_SPRUCE_LOG,
+    ITEM_SPRUCE_PLANKS, ITEM_SPRUCE_SAPLING, ITEM_STONE, ITEM_STONE_BRICK, ITEM_SUGAR_CANE,
+    ITEM_TNT, ITEM_TORCH, ITEM_WATER_BUCKET, ITEM_WHEAT_SEEDS, ITEM_WHITE_CARPET,
+    ITEM_WHITE_CONCRETE, ITEM_WHITE_CONCRETE_POWDER, ITEM_WHITE_WOOL, ITEM_WORKBENCH, ItemStack,
+    armor_slot_for_item, is_intact_hoe,
 };
 use domain::mining::{is_bed, is_crop, is_door, is_farmland, is_sapling};
 use domain::survival::MAX_HUNGER;
-use domain::{BlockPos, LookAngles, PlacementIntent};
-
-use crate::host::ui_mode::{DesktopUiMode, EscapeOutcome, InventoryToggleOutcome};
+use domain::{BlockPos, CooldownGroup, ItemCooldown, ItemCooldowns, LookAngles, PlacementIntent};
 
 pub(crate) const RIGHT_CLICK_REPEAT_TICKS: u8 = 4;
 const MAX_QUEUED_SECONDARY_CLICKS: u8 = 8;
@@ -35,6 +34,7 @@ const MAX_QUEUED_SECONDARY_CLICKS: u8 = 8;
 pub(crate) struct InteractionTarget {
     pub block: Option<(BlockPos, u16)>,
     pub fluid_source: Option<BlockPos>,
+    pub milkable_cow: bool,
 }
 
 impl From<CrosshairTarget> for InteractionTarget {
@@ -42,6 +42,7 @@ impl From<CrosshairTarget> for InteractionTarget {
         Self {
             block: target.block.map(|hit| (hit.pos, hit.block_id)),
             fluid_source: target.fluid_source,
+            milkable_cow: false,
         }
     }
 }
@@ -86,7 +87,21 @@ pub(crate) const fn is_edible_food(item_id: u16) -> bool {
 }
 
 pub(crate) fn can_eat_stack(stack: &ItemStack, hunger: u8) -> bool {
-    stack.count() > 0 && is_edible_food(stack.item()) && hunger < MAX_HUNGER
+    if stack.count() == 0 {
+        return false;
+    }
+    if stack.item() == ITEM_MILK_BUCKET {
+        return true;
+    }
+    if stack.item() == ITEM_SHIELD {
+        return stack.count() == 1 && stack.durability() > 0;
+    }
+    is_edible_food(stack.item()) && hunger < MAX_HUNGER
+}
+
+fn is_stack_on_cooldown(stack: &ItemStack, cooldowns: &ItemCooldowns) -> bool {
+    CooldownGroup::for_item_and_components(stack.item(), stack.components())
+        .is_some_and(|group| cooldowns.is_on_cooldown(&group))
 }
 
 pub(crate) const fn is_placeable_item(item_id: u16, target_block_id: u16) -> bool {
@@ -212,7 +227,7 @@ pub(crate) fn resolve_secondary_use(ctx: &SecondaryUseContext) -> SecondaryUseOu
         return SecondaryUseOutcome::Pass;
     }
 
-    if matches!(held_item, ITEM_STONE_HOE | ITEM_IRON_HOE)
+    if is_intact_hoe(held_item)
         && target_block.is_some_and(|(_, block_id)| matches!(block_id, DIRT | GRASS))
     {
         return SecondaryUseOutcome::Intent(ClientIntent::TillSoil(ctx.look));
@@ -222,7 +237,9 @@ pub(crate) fn resolve_secondary_use(ctx: &SecondaryUseContext) -> SecondaryUseOu
     {
         return SecondaryUseOutcome::Intent(ClientIntent::BoneMeal(ctx.look));
     }
-    if held_item == ITEM_EMPTY_BUCKET && ctx.target.fluid_source.is_some() {
+    if held_item == ITEM_EMPTY_BUCKET
+        && (ctx.target.milkable_cow || ctx.target.fluid_source.is_some())
+    {
         return SecondaryUseOutcome::Intent(ClientIntent::CollectWater(ctx.look));
     }
     if matches!(held_item, ITEM_WATER_BUCKET | ITEM_LAVA_BUCKET) && target_block.is_some() {
@@ -251,6 +268,7 @@ pub(crate) struct SecondaryUseTracker {
     queued_clicks: u8,
     repeat_delay: u8,
     using_eat: bool,
+    cooldowns: ItemCooldowns,
 }
 
 impl Default for SecondaryUseTracker {
@@ -262,6 +280,7 @@ impl Default for SecondaryUseTracker {
             queued_clicks: 0,
             repeat_delay: 0,
             using_eat: false,
+            cooldowns: ItemCooldowns::default(),
         }
     }
 }
@@ -269,6 +288,10 @@ impl Default for SecondaryUseTracker {
 impl SecondaryUseTracker {
     pub(crate) fn eating(&self) -> bool {
         self.using_eat
+    }
+
+    pub(crate) fn holding_empty_bucket(&self) -> bool {
+        self.selected_stack.count() == 1 && self.selected_stack.item() == ITEM_EMPTY_BUCKET
     }
 
     pub(crate) fn queue_click(&mut self) {
@@ -283,10 +306,27 @@ impl SecondaryUseTracker {
         self.using_eat = false;
     }
 
+    fn can_hold_selected(&self) -> bool {
+        can_eat_stack(&self.selected_stack, self.hunger)
+            && !is_stack_on_cooldown(&self.selected_stack, &self.cooldowns)
+    }
+
+    pub(crate) fn observe_cooldown(&mut self, cooldown: &ItemCooldown) {
+        let group = cooldown.group().clone();
+        if cooldown.duration_ticks() == 0 {
+            self.cooldowns.remove(&group);
+        } else {
+            let _ = self.cooldowns.add(group, cooldown.duration_ticks());
+        }
+        if !self.can_hold_selected() {
+            self.using_eat = false;
+        }
+    }
+
     pub(crate) fn observe_inventory(&mut self, slot: u8, stack: ItemStack) {
         self.selected_slot = slot;
         self.selected_stack = stack;
-        if !can_eat_stack(&self.selected_stack, self.hunger) {
+        if !self.can_hold_selected() {
             self.using_eat = false;
         }
     }
@@ -294,12 +334,13 @@ impl SecondaryUseTracker {
     pub(crate) fn clear_inventory(&mut self) {
         self.selected_slot = 0;
         self.selected_stack = ItemStack::EMPTY;
+        self.cooldowns.clear();
         self.using_eat = false;
     }
 
     pub(crate) fn observe_hunger(&mut self, hunger: u8) {
         self.hunger = hunger;
-        if !can_eat_stack(&self.selected_stack, self.hunger) {
+        if !self.can_hold_selected() {
             self.using_eat = false;
         }
     }
@@ -316,13 +357,14 @@ impl SecondaryUseTracker {
         F: FnMut(LookAngles) -> InteractionTarget,
     {
         self.repeat_delay = self.repeat_delay.saturating_sub(1);
+        let _ = self.cooldowns.tick();
         if !active {
             self.release_active();
             return None;
         }
         if self.using_eat {
             self.queued_clicks = 0;
-            if !secondary_down || !can_eat_stack(&self.selected_stack, self.hunger) {
+            if !secondary_down || !self.can_hold_selected() {
                 self.using_eat = false;
             }
             return None;
@@ -353,7 +395,8 @@ impl SecondaryUseTracker {
                 Some(intent)
             }
             SecondaryUseOutcome::StartEating => {
-                self.using_eat = secondary_down;
+                self.using_eat =
+                    secondary_down && !is_stack_on_cooldown(&self.selected_stack, &self.cooldowns);
                 None
             }
             SecondaryUseOutcome::Pass => {
@@ -361,90 +404,5 @@ impl SecondaryUseTracker {
                 None
             }
         }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct ModalTransition {
-    pub capture_cursor: Option<bool>,
-    pub close_action: Option<InputAction>,
-    pub handled: bool,
-}
-
-impl ModalTransition {
-    fn ignored() -> Self {
-        Self {
-            capture_cursor: None,
-            close_action: None,
-            handled: false,
-        }
-    }
-
-    fn handled(capture_cursor: Option<bool>, close_action: Option<InputAction>) -> Self {
-        Self {
-            capture_cursor,
-            close_action,
-            handled: true,
-        }
-    }
-}
-
-fn close_container_action(token: ContainerToken) -> InputAction {
-    InputAction {
-        intent: ClientIntent::CloseContainer,
-        container: Some(token),
-        crafting: None,
-    }
-}
-
-fn close_workbench_action(token: CraftingViewToken) -> InputAction {
-    InputAction {
-        intent: ClientIntent::CloseContainer,
-        container: None,
-        crafting: Some(token),
-    }
-}
-
-pub(crate) fn apply_escape_key(mode: &mut DesktopUiMode, focused: bool) -> ModalTransition {
-    if matches!(mode, DesktopUiMode::TexturePacks) {
-        return ModalTransition::ignored();
-    }
-    match mode.on_escape() {
-        EscapeOutcome::OpenedPause | EscapeOutcome::Ignored | EscapeOutcome::ClosedTexturePacks => {
-            ModalTransition::handled(Some(false), None)
-        }
-        EscapeOutcome::ResumedGame | EscapeOutcome::ClosedChat | EscapeOutcome::ClosedInventory => {
-            ModalTransition::handled(focused.then_some(true), None)
-        }
-        EscapeOutcome::ClosedWorkbench(token) => {
-            ModalTransition::handled(focused.then_some(true), Some(close_workbench_action(token)))
-        }
-        EscapeOutcome::ClosedContainer(token) => {
-            ModalTransition::handled(focused.then_some(true), Some(close_container_action(token)))
-        }
-    }
-}
-
-pub(crate) fn apply_inventory_key(mode: &mut DesktopUiMode, focused: bool) -> ModalTransition {
-    match mode.on_inventory_toggle() {
-        InventoryToggleOutcome::OpenedInventory => ModalTransition::handled(Some(false), None),
-        InventoryToggleOutcome::ClosedInventory => {
-            ModalTransition::handled(focused.then_some(true), None)
-        }
-        InventoryToggleOutcome::ClosedWorkbench(token) => {
-            ModalTransition::handled(focused.then_some(true), Some(close_workbench_action(token)))
-        }
-        InventoryToggleOutcome::ClosedContainer(token) => {
-            ModalTransition::handled(focused.then_some(true), Some(close_container_action(token)))
-        }
-        InventoryToggleOutcome::Ignored => ModalTransition::ignored(),
-    }
-}
-
-pub(crate) fn apply_chat_key(mode: &mut DesktopUiMode) -> ModalTransition {
-    if mode.open_chat() {
-        ModalTransition::handled(Some(false), None)
-    } else {
-        ModalTransition::ignored()
     }
 }

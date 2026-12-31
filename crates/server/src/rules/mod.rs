@@ -28,6 +28,7 @@ pub mod player_motion;
 pub mod player_survival;
 pub mod projectiles;
 pub mod random_blocks;
+pub mod shield;
 pub mod slash_commands;
 pub mod sleep;
 pub mod supports;

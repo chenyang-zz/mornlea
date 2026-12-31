@@ -4,7 +4,12 @@ pub(super) fn apply_damage(work: &mut SurvivalWork, amount: f32) -> f32 {
     if !amount.is_finite() || amount <= 0.0 || work.health <= 0.0 {
         return 0.0;
     }
-    work.eating = None;
+    if work
+        .eating
+        .is_none_or(|progress| progress.item != domain::items::ITEM_SHIELD)
+    {
+        work.eating = None;
+    }
     work.bow = None;
     let dealt = amount.min(work.health);
     work.health = (work.health - dealt).max(0.0);

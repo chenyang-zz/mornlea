@@ -1648,7 +1648,7 @@ fn luminous_block_families_preserve_block_identity_and_state_layout() {
     ] {
         assert_eq!(crate::items::item_stack_limit(item), Some(64));
     }
-    assert_eq!(crate::items::ITEM_ID_MAX, 205);
+    assert_eq!(crate::items::ITEM_ID_MAX, 256);
     assert_eq!(
         crate::items::item_stack_limit(crate::items::ITEM_ID_MAX),
         None

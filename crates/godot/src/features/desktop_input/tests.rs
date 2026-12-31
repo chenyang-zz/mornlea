@@ -33,8 +33,9 @@ use crate::host::ui_mode::DesktopUiMode;
 
 use super::interact::{
     InteractionTarget, RIGHT_CLICK_REPEAT_TICKS, SecondaryUseContext, SecondaryUseOutcome,
-    apply_chat_key, apply_escape_key, apply_inventory_key, resolve_secondary_use,
+    SecondaryUseTracker, resolve_secondary_use,
 };
+use super::modal::{apply_chat_key, apply_escape_key, apply_inventory_key};
 use super::state::{DesktopInputState, RawDeviceState, TICK_STEP_SECONDS, wrap_tau};
 
 fn epoch() -> SessionEpoch {
@@ -54,6 +55,7 @@ fn target_block(block_id: u16) -> InteractionTarget {
     InteractionTarget {
         block: Some((BlockPos::new(1, 64, 2), block_id)),
         fluid_source: None,
+        milkable_cow: false,
     }
 }
 
@@ -402,6 +404,7 @@ fn secondary_interaction_follows_deterministic_priority_and_never_eats_non_food(
         target: InteractionTarget {
             block: None,
             fluid_source: Some(BlockPos::new(0, 63, 0)),
+            milkable_cow: false,
         },
     });
     assert_eq!(
@@ -804,6 +807,7 @@ fn secondary_interaction_handles_lava_bucket_fluid_scoop_and_magma_blocks() {
         target: InteractionTarget {
             block: None,
             fluid_source: Some(BlockPos::new(4, 63, 4)),
+            milkable_cow: false,
         },
     });
     assert_eq!(
@@ -920,6 +924,7 @@ fn secondary_interaction_handles_waterlogging_and_draining_with_sneak_priority()
         let wl_target = InteractionTarget {
             block: Some((pos, wl_id)),
             fluid_source: Some(pos),
+            milkable_cow: false,
         };
         let wl_interact = resolve_secondary_use(&SecondaryUseContext {
             look: l,
@@ -965,6 +970,7 @@ fn secondary_interaction_handles_waterlogging_and_draining_with_sneak_priority()
             target: InteractionTarget {
                 block: Some((pos, wl_id)),
                 fluid_source: Some(pos),
+                milkable_cow: false,
             },
         });
         assert_eq!(
@@ -1372,4 +1378,81 @@ fn secondary_interaction_handles_soul_campfire_and_luminous_placeable_items() {
             "luminous item {item} must be placeable"
         );
     }
+}
+
+#[test]
+fn equipment_secondary_use_covers_cow_milking_hoes_milk_shield_and_cooldown() {
+    let l = look();
+    assert_eq!(
+        resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 0,
+            selected_stack: stack(ITEM_EMPTY_BUCKET),
+            hunger: 20,
+            target: InteractionTarget {
+                block: None,
+                fluid_source: None,
+                milkable_cow: true,
+            },
+        }),
+        SecondaryUseOutcome::Intent(ClientIntent::CollectWater(l))
+    );
+    for hoe in [
+        domain::items::ITEM_WOODEN_HOE,
+        domain::items::ITEM_GOLDEN_HOE,
+        domain::items::ITEM_DIAMOND_HOE,
+    ] {
+        assert_eq!(
+            resolve_secondary_use(&SecondaryUseContext {
+                look: l,
+                sneaking: false,
+                selected_slot: 0,
+                selected_stack: ItemStack::try_new(hoe, 1, 10).unwrap(),
+                hunger: 20,
+                target: target_block(DIRT),
+            }),
+            SecondaryUseOutcome::Intent(ClientIntent::TillSoil(l))
+        );
+    }
+    assert_eq!(
+        resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 0,
+            selected_stack: stack(domain::items::ITEM_MILK_BUCKET),
+            hunger: 20,
+            target: InteractionTarget::default(),
+        }),
+        SecondaryUseOutcome::StartEating
+    );
+    assert_eq!(
+        resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 0,
+            selected_stack: ItemStack::try_new(domain::items::ITEM_SHIELD, 1, 336).unwrap(),
+            hunger: 20,
+            target: InteractionTarget::default(),
+        }),
+        SecondaryUseOutcome::StartEating
+    );
+    let mut tracker = SecondaryUseTracker::default();
+    tracker.observe_inventory(
+        0,
+        ItemStack::try_new(domain::items::ITEM_SHIELD, 1, 336).unwrap(),
+    );
+    tracker.queue_click();
+    tracker.step(true, true, false, Some(l), &mut |_| {
+        InteractionTarget::default()
+    });
+    assert!(tracker.eating());
+    tracker.observe_cooldown(
+        &domain::ItemCooldown::try_new(
+            domain::CooldownGroup::Item(domain::items::ITEM_SHIELD),
+            100,
+        )
+        .unwrap(),
+    );
+    assert!(!tracker.eating());
 }

@@ -365,7 +365,9 @@ fn target_error() -> ServerError {
 }
 
 mod impact;
-use self::impact::{block_hit, entity_hit, impact_effect, subscribed};
+use self::impact::impact_effect;
+mod ray;
+use self::ray::{block_hit, entity_hit, subscribed};
 mod bow;
 use self::bow::bow_draw;
 pub use self::bow::{derive_spawn_id, spawn};

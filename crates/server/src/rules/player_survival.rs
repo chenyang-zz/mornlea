@@ -189,10 +189,11 @@ fn load_work(record: &ActorRecord, runtime: &ActorRuntime) -> SurvivalWork {
 
 mod policy;
 pub use self::policy::{
-    AIR_REFILL_PER_TICK, DROWN_AIR_THRESHOLD, DROWN_DAMAGE, EXHAUSTION_THRESHOLD, FoodData,
-    FoodProperties, FoodStepOutcome, JUMP_EXHAUSTION, MELEE_EXHAUSTION, MINING_EXHAUSTION,
-    MovementExhaustionInput, SAFE_FALL_DISTANCE, SPRINT_JUMP_EXHAUSTION, SurvivalDifficulty,
-    TILL_EXHAUSTION, calculate_fall_damage, food_properties, movement_exhaustion, step_air_supply,
+    AIR_REFILL_PER_TICK, ConsumeOutcome, ConsumeSpec, DROWN_AIR_THRESHOLD, DROWN_DAMAGE,
+    EXHAUSTION_THRESHOLD, FoodData, FoodProperties, FoodStepOutcome, JUMP_EXHAUSTION,
+    MELEE_EXHAUSTION, MINING_EXHAUSTION, MovementExhaustionInput, SAFE_FALL_DISTANCE,
+    SPRINT_JUMP_EXHAUSTION, SurvivalDifficulty, TILL_EXHAUSTION, calculate_fall_damage,
+    consume_spec, food_properties, movement_exhaustion, step_air_supply,
 };
 mod damage;
 pub(crate) use self::damage::charge_amount;

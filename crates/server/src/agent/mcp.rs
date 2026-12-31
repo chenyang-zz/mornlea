@@ -18,6 +18,7 @@ pub use contract::{
     tool_max_calls_per_run, tool_model_visible,
 };
 mod blocks;
+mod item_names;
 use blocks::{block_by_name, block_name, item_name, mine_description, mineable_block, place_entry};
 mod json_codec;
 pub use json_codec::{JsonNumber, JsonVal};

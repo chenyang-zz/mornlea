@@ -1,0 +1,11 @@
+{
+  "kind": "ok",
+  "category": "item-table",
+  "fields": {
+    "durability_max": 112,
+    "item": 246,
+    "registered": true,
+    "smelting_product": false,
+    "stack_limit": 1
+  }
+}

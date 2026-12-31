@@ -17,6 +17,7 @@ pub(crate) fn broken_variant(
         ToolShape::Hoe => break_hoe(&orig, &metrics, material),
         ToolShape::Sword => break_sword(&orig, &metrics, material),
         ToolShape::Shovel => break_shovel(&orig, &metrics, material),
+        ToolShape::Axe => break_axe(&orig, &metrics, material),
         ToolShape::Shears => break_shears(&orig, &metrics),
         ToolShape::Bow => break_bow(&orig, &metrics),
     };
@@ -28,7 +29,7 @@ fn break_pickaxe(orig: &Tile, m: &ToolAxisMetrics, material: BreakMaterial) -> T
     let (offset_min, offset_max) = m.head_offset_bounds();
 
     match material {
-        BreakMaterial::Stone | BreakMaterial::Wood => {
+        BreakMaterial::Stone | BreakMaterial::Wood | BreakMaterial::Gold => {
             let right_cut = ((offset_max * 56) / 100).max(4);
             buf.clear_where(&m.coords, |x, y| {
                 let offset = m.offset_from_handle(x, y);
@@ -39,7 +40,7 @@ fn break_pickaxe(orig: &Tile, m: &ToolAxisMetrics, material: BreakMaterial) -> T
             buf.finish_cut(orig, 84, 76);
             buf.darken_offset_row(m, 78, -2, 3);
         }
-        BreakMaterial::Iron => {
+        BreakMaterial::Iron | BreakMaterial::Diamond => {
             let left_cut = (offset_min * 55).div_euclid(100).min(-3);
             buf.clear_where(&m.coords, |x, y| {
                 let offset = m.offset_from_handle(x, y);
@@ -62,7 +63,7 @@ fn break_hoe(orig: &Tile, m: &ToolAxisMetrics, material: BreakMaterial) -> Tile 
     let (offset_min, _) = m.head_offset_bounds();
 
     match material {
-        BreakMaterial::Stone | BreakMaterial::Wood => {
+        BreakMaterial::Stone | BreakMaterial::Wood | BreakMaterial::Gold => {
             buf.clear_where(&m.coords, |x, y| {
                 let offset = m.offset_from_handle(x, y);
                 offset <= offset_min + 1
@@ -72,7 +73,7 @@ fn break_hoe(orig: &Tile, m: &ToolAxisMetrics, material: BreakMaterial) -> Tile 
             buf.finish_cut(orig, 84, 76);
             buf.darken_offset_row(m, 78, -3, 2);
         }
-        BreakMaterial::Iron => {
+        BreakMaterial::Iron | BreakMaterial::Diamond => {
             buf.clear_where(&m.coords, |x, y| {
                 let offset = m.offset_from_handle(x, y);
                 offset <= offset_min + 1
@@ -130,9 +131,9 @@ fn break_sword(orig: &Tile, m: &ToolAxisMetrics, material: BreakMaterial) -> Til
     let mut buf = Tile(orig.0);
     let base_cut = m.shaft_min + (m.shaft_span * 68) / 100;
     let profile = match material {
-        BreakMaterial::Wood => &WOOD_SWORD_BREAK,
+        BreakMaterial::Wood | BreakMaterial::Gold => &WOOD_SWORD_BREAK,
         BreakMaterial::Stone => &STONE_SWORD_BREAK,
-        BreakMaterial::Iron => &IRON_SWORD_BREAK,
+        BreakMaterial::Iron | BreakMaterial::Diamond => &IRON_SWORD_BREAK,
     };
 
     buf.clear_where(&m.coords, |x, y| {
@@ -153,8 +154,10 @@ fn break_shovel(orig: &Tile, m: &ToolAxisMetrics, material: BreakMaterial) -> Ti
     let mut buf = Tile(orig.0);
     let spade_cut = m.shaft_max - ((m.shaft_span * 15) / 100).max(3);
     let column_offsets = match material {
-        BreakMaterial::Stone | BreakMaterial::Wood => [1, 1, 0, -1, -1, 0, -1],
-        BreakMaterial::Iron => [1, 1, -1, -2, -1, 0, 0],
+        BreakMaterial::Stone | BreakMaterial::Wood | BreakMaterial::Gold => {
+            [1, 1, 0, -1, -1, 0, -1]
+        }
+        BreakMaterial::Iron | BreakMaterial::Diamond => [1, 1, -1, -2, -1, 0, 0],
     };
 
     buf.clear_where(&m.coords, |x, y| {
@@ -166,6 +169,36 @@ fn break_shovel(orig: &Tile, m: &ToolAxisMetrics, material: BreakMaterial) -> Ti
         let progress = shaft_progress(x, y);
         m.offset_from_handle(x, y) == 0 && (progress == spade_cut - 2 || progress == spade_cut - 3)
     });
+    buf
+}
+
+fn break_axe(orig: &Tile, m: &ToolAxisMetrics, material: BreakMaterial) -> Tile {
+    let mut buf = Tile(orig.0);
+    let (offset_min, offset_max) = m.head_offset_bounds();
+    let head_cut = m.shaft_min + (m.shaft_span * 64) / 100;
+    match material {
+        BreakMaterial::Wood | BreakMaterial::Stone | BreakMaterial::Gold => {
+            buf.clear_where(&m.coords, |x, y| {
+                let offset = m.offset_from_handle(x, y);
+                let progress = shaft_progress(x, y);
+                offset <= offset_min + 1 || (progress > head_cut + 2 && offset < 0)
+            });
+            buf.finish_cut(orig, 84, 76);
+            buf.darken_offset_row(m, 78, -2, 2);
+        }
+        BreakMaterial::Iron | BreakMaterial::Diamond => {
+            let notch = ((offset_max * 60) / 100).max(2);
+            buf.clear_where(&m.coords, |x, y| {
+                let offset = m.offset_from_handle(x, y);
+                let progress = shaft_progress(x, y);
+                offset <= offset_min + 1
+                    || (offset >= notch && progress > head_cut)
+                    || (progress > head_cut + 1 && offset < -1)
+            });
+            buf.finish_cut(orig, 82, 74);
+            buf.darken_offset_row(m, 76, -1, 3);
+        }
+    }
     buf
 }
 

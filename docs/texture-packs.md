@@ -35,7 +35,7 @@ Alpha channel rules match the terrain render pass for each slot:
 - **Cutout.** Every pixel must use binary alpha (`0` or `255`) with no intermediate alpha values.
 - **Any.** Any alpha value is allowed (used for water, mining cracks, cow/beef sprites, and item icons).
 
-Mip downsampling uses cutout-preserving max alpha (RGB floor average, alpha max) for layers `12`, `13`, `31..=54`, `59`, `68`, `69..=78`, `81..=113`, `164..=180`, `197..=203`, `222..=249`, `255..=256`, `422..=444`, `450..=452`, `454`, `458..=460`, and `463`. All other layers use full RGBA floor averaging.
+Mip downsampling uses cutout-preserving max alpha (RGB floor average, alpha max) for layers `12`, `13`, `31..=54`, `59`, `68`, `69..=78`, `81..=113`, `164..=180`, `197..=203`, `222..=249`, `255..=256`, `422..=444`, `450..=452`, `454`, `458..=460`, `463`, and `471..=521`. All other layers use full RGBA floor averaging.
 
 ### Overridable slots
 
@@ -89,20 +89,37 @@ The slot table below mirrors [slots.rs](../crates/godot/src/texture_pack/slots.r
 | Luminous blocks | `461..=462` | `sea_lantern`, `jack_o_lantern` | Opaque |
 | Soul torch | `463` | `soul_torch` | Cutout |
 | Soul and crimson light blocks | `464..=470` | `soul_lantern`, `soul_campfire_log_lit`, `redstone_lamp`, `redstone_lamp_on`, `shroomlight`, `magma_block`, `crying_obsidian` | Opaque |
+| Equipment, shield, milk, and string | `471..=521` | `wooden_pickaxe`, `wooden_shovel`, `wooden_axe`, `wooden_hoe`, `broken_wooden_pickaxe`, `broken_wooden_shovel`, `broken_wooden_axe`, `broken_wooden_hoe`, `stone_axe`, `broken_stone_axe`, `iron_axe`, `broken_iron_axe`, `golden_sword`, `golden_pickaxe`, `golden_shovel`, `golden_axe`, `golden_hoe`, `broken_golden_sword`, `broken_golden_pickaxe`, `broken_golden_shovel`, `broken_golden_axe`, `broken_golden_hoe`, `diamond_sword`, `diamond_pickaxe`, `diamond_shovel`, `diamond_axe`, `diamond_hoe`, `broken_diamond_sword`, `broken_diamond_pickaxe`, `broken_diamond_shovel`, `broken_diamond_axe`, `broken_diamond_hoe`, `leather_helmet`, `leather_chestplate`, `leather_leggings`, `leather_boots`, `chainmail_helmet`, `chainmail_chestplate`, `chainmail_leggings`, `chainmail_boots`, `golden_helmet`, `golden_chestplate`, `golden_leggings`, `golden_boots`, `diamond_helmet`, `diamond_chestplate`, `diamond_leggings`, `diamond_boots`, `shield`, `milk_bucket`, `string` | Any |
 
 ### Broken-tool derivation
 
-When a pack overrides an intact tool icon without explicitly providing its matching broken layer, the client deterministically derives the broken layer on top of that icon's own silhouette and palette (`crates/godot/src/texture_pack/broken.rs`): pickaxes snap one prong and chip the other, hoes snap the outer blade stub while keeping the shaft and neck, swords shatter with jagged material-specific fractures (wood splinters, stone chips, iron shears), shovels tear the digging scoop while retaining the spade shoulders, shears snap one jaw short and notch the surviving blade, and bows snap across the upper limb with a loose string:
+When a pack overrides an intact tool icon without explicitly providing its matching broken layer, the client deterministically derives the broken layer on top of that icon's own silhouette and palette (`crates/godot/src/texture_pack/broken.rs`): pickaxes snap one prong and chip the other, hoes snap the outer blade stub while keeping the shaft and neck, axes shear the cutting wedge and chip the poll, swords shatter with jagged material-specific fractures (wood splinters, stone chips, iron shears, gold dents, diamond cracks), shovels tear the digging scoop while retaining the spade shoulders, shears snap one jaw short and notch the surviving blade, and bows snap across the upper limb with a loose string:
 
+- `wooden_pickaxe` -> `broken_wooden_pickaxe`
 - `stone_pickaxe` -> `broken_stone_pickaxe`
 - `iron_pickaxe` -> `broken_iron_pickaxe`
+- `golden_pickaxe` -> `broken_golden_pickaxe`
+- `diamond_pickaxe` -> `broken_diamond_pickaxe`
+- `wooden_shovel` -> `broken_wooden_shovel`
+- `stone_shovel` -> `broken_stone_shovel`
+- `iron_shovel` -> `broken_iron_shovel`
+- `golden_shovel` -> `broken_golden_shovel`
+- `diamond_shovel` -> `broken_diamond_shovel`
+- `wooden_axe` -> `broken_wooden_axe`
+- `stone_axe` -> `broken_stone_axe`
+- `iron_axe` -> `broken_iron_axe`
+- `golden_axe` -> `broken_golden_axe`
+- `diamond_axe` -> `broken_diamond_axe`
+- `wooden_hoe` -> `broken_wooden_hoe`
 - `stone_hoe` -> `broken_stone_hoe`
 - `iron_hoe` -> `broken_iron_hoe`
+- `golden_hoe` -> `broken_golden_hoe`
+- `diamond_hoe` -> `broken_diamond_hoe`
 - `wooden_sword` -> `broken_wooden_sword`
 - `stone_sword` -> `broken_stone_sword`
 - `iron_sword` -> `broken_iron_sword`
-- `stone_shovel` -> `broken_stone_shovel`
-- `iron_shovel` -> `broken_iron_shovel`
+- `golden_sword` -> `broken_golden_sword`
+- `diamond_sword` -> `broken_diamond_sword`
 - `shears` -> `broken_shears`
 - `bow` -> `broken_bow`
 
@@ -160,7 +177,7 @@ tools/godot/sync-assets.sh --check
 
 `godot/assets/generated/` contains:
 
-- `atlas.rgba8`: layer-major, mip-major RGBA8 terrain atlas (16x16 base, 5 mip levels, 471 layers).
+- `atlas.rgba8`: layer-major, mip-major RGBA8 terrain atlas (16x16 base, 5 mip levels, 522 layers).
 - `fonts/`: registered `NotoSansCJKsc-Regular.otf`, its `.import` sidecar (`allow_system_fallback=false`), provenance JSON, and `OFL.txt`.
 - `licenses/pastelcraft/`: copied `ATTRIBUTION.md`, `LICENSE.txt`, and `PROVENANCE.json`.
 - `manifest.json`: deterministic output list with per-file SHA-256 digests and aggregate `output_checksum`.
