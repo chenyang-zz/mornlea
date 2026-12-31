@@ -470,6 +470,14 @@ impl<'a> AuthorityReadView<'a> {
     pub fn mining(&self, key: ActorKey) -> Option<&'a MiningProgress> {
         self.mining.get(&key)
     }
+    pub fn mining_mode(&self, actor: ActorKey) -> domain::mining::MiningMode {
+        match actor {
+            ActorKey::Player(session) => {
+                self.mining_modes.get(&session).copied().unwrap_or_default()
+            }
+            _ => domain::mining::MiningMode::Survival,
+        }
+    }
     /// Pre-motion pose snapshotted at construction, if this actor was loaded
     /// then. Motion providers overwrite the live record in place, so only
     /// this snapshot names the step-start pose a post-step pass may compare

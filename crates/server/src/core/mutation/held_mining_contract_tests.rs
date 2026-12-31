@@ -74,12 +74,13 @@ fn mining_case(
     mining_case_with_seed(7, target_block, held_item, held_durability)
 }
 
-fn mining_case_with_seed(
+fn resolve_mining_case(
     seed: i64,
+    mode: domain::mining::MiningMode,
     target_block: u16,
     held_item: u16,
     held_durability: u16,
-) -> (Option<Vec<ItemStack>>, ItemStack) {
+) -> (Result<Option<ResolvedMining>, RuleReject>, ItemStack) {
     use crate::core::contracts::{
         ActorBody, ActorRecord, EnvironmentState, RuleEffect, RuleTunables, TransportKind,
     };
@@ -104,6 +105,7 @@ fn mining_case_with_seed(
         .unwrap();
     let actor = ActorKey::Player(session);
     let mut context = TickContext::harness(&mut authority, TickBudget::full());
+    context.set_mining_mode(session, mode);
     context
         .stage(RuleEffect::Environment(EnvironmentState {
             seed,
@@ -172,7 +174,8 @@ fn mining_case_with_seed(
             durability: held_durability,
         };
     }
-    context.preload_inventory(actor, inventory.clone());
+    let before_tool = inventory.slots[0].clone();
+    context.preload_inventory(actor, inventory);
     let target = BlockPos::new(0, 65, 2);
     for (pos, block) in [
         (BlockPos::new(0, 65, 0), AIR),
@@ -198,17 +201,31 @@ fn mining_case_with_seed(
             sneaking: false,
         },
     });
-    let resolved = resolve_mine(actor, &control, &context.read())
-        .expect("resolved mine")
-        .expect("completed mine");
+    (resolve_mine(actor, &control, &context.read()), before_tool)
+}
+
+fn mining_case_with_seed(
+    seed: i64,
+    target_block: u16,
+    held_item: u16,
+    held_durability: u16,
+) -> (Option<Vec<ItemStack>>, ItemStack) {
+    let (result, before_tool) = resolve_mining_case(
+        seed,
+        domain::mining::MiningMode::Survival,
+        target_block,
+        held_item,
+        held_durability,
+    );
+    let resolved = result.expect("resolved mine").expect("completed mine");
     assert_eq!(resolved.txn.writes.len(), 1);
-    assert_eq!(resolved.txn.writes[0].observed.pos, target);
+    assert_eq!(resolved.txn.writes[0].observed.pos, BlockPos::new(0, 65, 2));
     assert_eq!(resolved.txn.writes[0].replacement, AIR);
     let drops = resolved.txn.drops.map(|batch| batch.stacks);
-    let after_tool = resolved.txn.inventory.map_or_else(
-        || inventory.slots[0].clone(),
-        |patch| patch.after.slots[0].clone(),
-    );
+    let after_tool = resolved
+        .txn
+        .inventory
+        .map_or(before_tool, |patch| patch.after.slots[0].clone());
     (drops, after_tool)
 }
 
@@ -335,4 +352,52 @@ fn gravel_mining_drops_flint_at_ten_percent_and_gravel_otherwise() {
         "expected ~10% flint drops over {total} trials (~20), got {flint_count}"
     );
     assert_eq!(block_drop(GRAVEL).standard_item(), Some(ITEM_GRAVEL));
+}
+
+#[test]
+fn creative_sword_veto_and_bedrock_break_contract() {
+    use domain::blocks::{BEDROCK, STONE};
+    use domain::items::{
+        ITEM_BROKEN_WOODEN_SWORD, ITEM_DIAMOND_SWORD, ITEM_GOLDEN_SWORD, ITEM_IRON_PICKAXE,
+        ITEM_IRON_SWORD, ITEM_STONE_SWORD, ITEM_WOODEN_SWORD,
+    };
+    use domain::mining::MiningMode;
+
+    for sword in [
+        ITEM_WOODEN_SWORD,
+        ITEM_STONE_SWORD,
+        ITEM_IRON_SWORD,
+        ITEM_GOLDEN_SWORD,
+        ITEM_DIAMOND_SWORD,
+    ] {
+        assert_eq!(
+            resolve_mining_case(7, MiningMode::Creative, STONE, sword, 10).0,
+            Ok(None)
+        );
+        assert_eq!(
+            resolve_mining_case(7, MiningMode::Creative, BEDROCK, sword, 10).0,
+            Ok(None)
+        );
+    }
+
+    assert_eq!(
+        resolve_mining_case(7, MiningMode::Survival, BEDROCK, ITEM_IRON_PICKAXE, 250).0,
+        Err(RuleReject::Wire(RejectReason::ProtectedBlock))
+    );
+
+    for (held, dur) in [
+        (ITEM_NONE, 0),
+        (ITEM_IRON_PICKAXE, 250),
+        (ITEM_BROKEN_WOODEN_SWORD, 0),
+    ] {
+        let resolved = resolve_mining_case(7, MiningMode::Creative, BEDROCK, held, dur)
+            .0
+            .expect("creative bedrock resolve")
+            .expect("creative bedrock break");
+        assert_eq!(resolved.txn.writes.len(), 1);
+        assert_eq!(resolved.txn.writes[0].observed.block, BEDROCK);
+        assert_eq!(resolved.txn.writes[0].replacement, AIR);
+        assert!(resolved.txn.drops.is_none());
+        assert!(resolved.txn.inventory.is_none());
+    }
 }

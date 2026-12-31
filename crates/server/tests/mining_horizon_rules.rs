@@ -1,16 +1,18 @@
 use domain::items::*;
+use domain::mining::MiningMode;
 use domain::{
-    BlockPos, ChunkPos, CompanionId, Dimension, FiniteVec3, HeldActions, HotbarSlot, LookAngles,
-    MotionState, MotionStateParts, Movement, PlayerControl, PlayerControlParts, PlayerId,
-    RejectReason, SurvivalState, SurvivalStateParts,
+    BlockPos, ChunkPos, CompanionId, ContainerKind, ContainerRef, Dimension, FiniteVec3,
+    HeldActions, HotbarSlot, LookAngles, MotionState, MotionStateParts, Movement, PlayerControl,
+    PlayerControlParts, PlayerId, RejectReason, SurvivalState, SurvivalStateParts,
 };
 use protocol::{LoginStart, admit_login};
 use server::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, BlockObservation,
-    ChunkKey, EnvironmentState, InventoryRecord, MiningEntry, RuleCall, RuleEffect, RulePhase,
-    RuleReject, RuleTunables, ServerLimits, SessionKey, TickBudget, TransportKind,
+    ChunkKey, ContainerRecord, ContainerSlots, EnvironmentState, InventoryRecord, MiningEntry,
+    RuleCall, RuleEffect, RulePhase, RuleReject, RuleTunables, ServerLimits, SessionKey,
+    TickBudget, TransportKind,
 };
-use server::core::mutation::resolve_companion_place;
+use server::core::mutation::{resolve_companion_place, resolve_mine};
 use server::rules::mining as provider;
 use server::state::{AuthorityState, TickContext};
 use storage::{CompanionBody, ItemStack, PlayerLocation, PlayerSave};
@@ -243,9 +245,17 @@ fn drops_wear_and_broken_tool_parity() {
         (
             2,
             ItemStack::default(),
-            45,
-            Some(ITEM_COBBLESTONE),
+            151,
+            None,
             ItemStack::default(),
+            Some(5),
+        ),
+        (
+            2,
+            stack(ITEM_WOODEN_PICKAXE, 1, 59),
+            23,
+            Some(ITEM_COBBLESTONE),
+            stack(ITEM_WOODEN_PICKAXE, 1, 58),
             Some(5),
         ),
         (
@@ -706,5 +716,442 @@ fn deepslate_and_full_ore_tier_harvest_gating_and_multi_drop_yields() {
             counts.len() >= 2,
             "multi-drop ore {block} should vary across seeds/ticks, got {counts:?}"
         );
+    }
+}
+
+fn chest_container(pos: BlockPos, items: &[ItemStack]) -> ContainerRecord {
+    let mut slots: [ItemStack; 27] = std::array::from_fn(|_| ItemStack::default());
+    for (idx, item) in items.iter().enumerate() {
+        slots[idx] = item.clone();
+    }
+    ContainerRecord {
+        reference: ContainerRef::try_new(
+            ChunkPos::new(pos.x() >> 4, pos.z() >> 4),
+            ContainerKind::Chest,
+            0,
+            1,
+        )
+        .unwrap(),
+        revision: 1,
+        slots: ContainerSlots::Chest(slots),
+    }
+}
+
+#[test]
+fn axe_sword_and_shears_mining_speed_drops_and_wear() {
+    use domain::blocks::{
+        BIRCH_LEAVES, CHEST, FERN, FIRE, LEAVES, MELON, OAK_LOG, OAK_PLANKS, PUMPKIN, STONE,
+    };
+
+    let target = BlockPos::new(0, 65, 1);
+    let key = ChunkKey {
+        dimension: Dimension::OVERWORLD,
+        pos: ChunkPos::new(0, 0),
+    };
+    let axe_cases = [
+        (OAK_LOG, ITEM_OAK_LOG, false, [30u32, 15, 10, 8, 5]),
+        (OAK_PLANKS, ITEM_OAK_PLANKS, false, [30, 15, 10, 8, 5]),
+        (CHEST, ITEM_CHEST, true, [38, 19, 13, 10, 7]),
+        (PUMPKIN, ITEM_PUMPKIN, false, [15, 8, 5, 4, 3]),
+    ];
+    let axes = [
+        (ITEM_WOODEN_AXE, 59u16),
+        (ITEM_STONE_AXE, 131),
+        (ITEM_IRON_AXE, 250),
+        (ITEM_DIAMOND_AXE, 1561),
+        (ITEM_GOLDEN_AXE, 32),
+    ];
+    for (block, expected_drop, is_chest, expected_ticks) in axe_cases {
+        for ((axe, dur), expected) in axes.into_iter().zip(expected_ticks) {
+            let mut state = authority();
+            let session = admit(&mut state, 150);
+            let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+            let mut inv = InventoryRecord::empty();
+            inv.slots[0] = stack(axe, 1, dur);
+            let actor = setup_player(&mut ctx, session, true, inv, &[(target, block)]);
+            if is_chest {
+                ctx.preload_container(chest_container(target, &[]));
+            }
+            for tick in 1..=expected {
+                provider::run(&mut ctx, call(actor)).unwrap();
+                if tick < expected {
+                    assert_eq!(
+                        ctx.read().block(Dimension::OVERWORLD, target),
+                        Some(block),
+                        "block {block} axe {axe} broke early on tick {tick}/{expected}"
+                    );
+                }
+            }
+            assert_eq!(
+                ctx.read().block(Dimension::OVERWORLD, target),
+                Some(0),
+                "block {block} axe {axe} should break on tick {expected}"
+            );
+            assert_eq!(
+                ctx.read().drops(key).first().map(|d| d.stack.item),
+                Some(expected_drop)
+            );
+            assert_eq!(
+                ctx.read().inventory(actor).unwrap().slots[0],
+                stack(axe, 1, dur - 1)
+            );
+        }
+    }
+
+    for (block, expected_drop) in [(MELON, ITEM_MELON_SLICE), (PUMPKIN, ITEM_PUMPKIN)] {
+        let mut state = authority();
+        let session = admit(&mut state, 160);
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        let mut inv = InventoryRecord::empty();
+        inv.slots[0] = stack(ITEM_IRON_SWORD, 1, 250);
+        let actor = setup_player(&mut ctx, session, true, inv, &[(target, block)]);
+        for _ in 0..19 {
+            provider::run(&mut ctx, call(actor)).unwrap();
+            assert_eq!(ctx.read().block(Dimension::OVERWORLD, target), Some(block));
+        }
+        provider::run(&mut ctx, call(actor)).unwrap();
+        assert_eq!(ctx.read().block(Dimension::OVERWORLD, target), Some(0));
+        let read = ctx.read();
+        let drop = read.drops(key).first().expect("expected drop");
+        assert_eq!(drop.stack.item, expected_drop);
+        assert_eq!(
+            ctx.read().inventory(actor).unwrap().slots[0],
+            stack(ITEM_IRON_SWORD, 1, 248)
+        );
+    }
+
+    for (block, expected_drop, expected_dur) in [
+        (LEAVES, Some(ITEM_LEAVES), 237u16),
+        (BIRCH_LEAVES, Some(ITEM_BIRCH_LEAVES), 237),
+        (FERN, Some(ITEM_FERN), 237),
+    ] {
+        let mut state = authority();
+        let session = admit(&mut state, 165);
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        let mut inv = InventoryRecord::empty();
+        inv.slots[0] = stack(ITEM_SHEARS, 1, 238);
+        let actor = setup_player(&mut ctx, session, true, inv, &[(target, block)]);
+        provider::run(&mut ctx, call(actor)).unwrap();
+        assert_eq!(ctx.read().block(Dimension::OVERWORLD, target), Some(0));
+        assert_eq!(
+            ctx.read().drops(key).first().map(|d| d.stack.item),
+            expected_drop
+        );
+        assert_eq!(
+            ctx.read().inventory(actor).unwrap().slots[0],
+            stack(ITEM_SHEARS, 1, expected_dur)
+        );
+        assert_eq!(ctx.read().mining(actor), None);
+    }
+
+    let behind = BlockPos::new(0, 65, 2);
+    let mut state = authority();
+    let session = admit(&mut state, 166);
+    let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+    let mut inv = InventoryRecord::empty();
+    inv.slots[0] = stack(ITEM_SHEARS, 1, 238);
+    let actor = setup_player(
+        &mut ctx,
+        session,
+        true,
+        inv,
+        &[(target, FIRE), (behind, STONE)],
+    );
+    provider::run(&mut ctx, call(actor)).unwrap();
+    assert_eq!(ctx.read().block(Dimension::OVERWORLD, target), Some(0));
+    assert_eq!(ctx.read().block(Dimension::OVERWORLD, behind), Some(STONE));
+    assert!(ctx.read().drops(key).is_empty());
+    assert_eq!(
+        ctx.read().inventory(actor).unwrap().slots[0],
+        stack(ITEM_SHEARS, 1, 238)
+    );
+    assert_eq!(ctx.read().mining(actor), None);
+}
+
+#[test]
+fn material_gating_pickaxe_tiers_and_pointed_dripstone() {
+    use domain::blocks::{COBBLESTONE, IRON_ORE, POINTED_DRIPSTONE, STONE};
+
+    let target = BlockPos::new(0, 65, 1);
+    let key = ChunkKey {
+        dimension: Dimension::OVERWORLD,
+        pos: ChunkPos::new(0, 0),
+    };
+    for (block, held, ticks, expected_drop, expected_held) in [
+        (
+            STONE,
+            ItemStack::default(),
+            151u32,
+            None,
+            ItemStack::default(),
+        ),
+        (
+            COBBLESTONE,
+            ItemStack::default(),
+            201,
+            None,
+            ItemStack::default(),
+        ),
+        (
+            STONE,
+            stack(ITEM_WOODEN_PICKAXE, 1, 59),
+            23,
+            Some(ITEM_COBBLESTONE),
+            stack(ITEM_WOODEN_PICKAXE, 1, 58),
+        ),
+        (
+            COBBLESTONE,
+            stack(ITEM_WOODEN_PICKAXE, 1, 59),
+            30,
+            Some(ITEM_COBBLESTONE),
+            stack(ITEM_WOODEN_PICKAXE, 1, 58),
+        ),
+        (
+            STONE,
+            stack(ITEM_GOLDEN_PICKAXE, 1, 32),
+            4,
+            Some(ITEM_COBBLESTONE),
+            stack(ITEM_GOLDEN_PICKAXE, 1, 31),
+        ),
+        (
+            IRON_ORE,
+            stack(ITEM_GOLDEN_PICKAXE, 1, 32),
+            25,
+            None,
+            stack(ITEM_GOLDEN_PICKAXE, 1, 31),
+        ),
+        (
+            POINTED_DRIPSTONE,
+            ItemStack::default(),
+            45,
+            Some(ITEM_POINTED_DRIPSTONE),
+            ItemStack::default(),
+        ),
+    ] {
+        let mut state = authority();
+        let session = admit(&mut state, 170);
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        let mut inv = InventoryRecord::empty();
+        inv.slots[0] = held.clone();
+        let actor = setup_player(&mut ctx, session, true, inv, &[(target, block)]);
+        for tick in 1..=ticks {
+            provider::run(&mut ctx, call(actor)).unwrap();
+            if tick < ticks {
+                assert_eq!(
+                    ctx.read().block(Dimension::OVERWORLD, target),
+                    Some(block),
+                    "block {block} held {} broke early on tick {tick}/{ticks}",
+                    held.item
+                );
+            }
+        }
+        assert_eq!(
+            ctx.read().block(Dimension::OVERWORLD, target),
+            Some(0),
+            "block {block} held {} did not break on tick {ticks}",
+            held.item
+        );
+        assert_eq!(
+            ctx.read().drops(key).first().map(|d| d.stack.item),
+            expected_drop,
+            "drop mismatch for block {block} held {}",
+            held.item
+        );
+        assert_eq!(ctx.read().inventory(actor).unwrap().slots[0], expected_held);
+    }
+}
+
+#[test]
+fn creative_mode_instant_break_sword_veto_container_spill_and_cooldown() {
+    use domain::blocks::{BARRIER, BEDROCK, CHEST, OBSIDIAN, STONE, WATER_SOURCE};
+
+    let target = BlockPos::new(0, 65, 1);
+    let key = ChunkKey {
+        dimension: Dimension::OVERWORLD,
+        pos: ChunkPos::new(0, 0),
+    };
+
+    for (block, on_ground, eye_block) in [
+        (STONE, true, 0u16),
+        (OBSIDIAN, true, 0),
+        (BEDROCK, false, WATER_SOURCE),
+        (BARRIER, true, 0),
+    ] {
+        let mut state = authority();
+        let session = admit(&mut state, 180);
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        let mut inv = InventoryRecord::empty();
+        inv.slots[0] = stack(ITEM_IRON_PICKAXE, 1, 250);
+        let actor = setup_player(
+            &mut ctx,
+            session,
+            on_ground,
+            inv,
+            &[(target, block), (BlockPos::new(0, 65, 0), eye_block)],
+        );
+        ctx.set_mining_mode(session, MiningMode::Creative);
+        provider::run(&mut ctx, call(actor)).unwrap();
+        assert_eq!(
+            ctx.read().block(Dimension::OVERWORLD, target),
+            Some(0),
+            "creative should instant-break block {block}"
+        );
+        assert!(ctx.read().drops(key).is_empty());
+        assert_eq!(
+            ctx.read().inventory(actor).unwrap().slots[0],
+            stack(ITEM_IRON_PICKAXE, 1, 250)
+        );
+        assert_eq!(
+            ctx.read().mining(actor).map(|p| p.state.clone()),
+            Some(MiningEntry::Cooldown { remaining: 5 })
+        );
+        assert!(ctx.take_charges().is_empty());
+    }
+
+    {
+        let mut state = authority();
+        let session = admit(&mut state, 181);
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        let mut inv = InventoryRecord::empty();
+        inv.slots[0] = stack(ITEM_DIAMOND_AXE, 1, 1561);
+        let actor = setup_player(&mut ctx, session, true, inv, &[(target, CHEST)]);
+        ctx.preload_container(chest_container(
+            target,
+            &[stack(ITEM_DIRT, 3, 0), stack(ITEM_DIAMOND, 1, 0)],
+        ));
+        ctx.set_mining_mode(session, MiningMode::Creative);
+        provider::run(&mut ctx, call(actor)).unwrap();
+        assert_eq!(ctx.read().block(Dimension::OVERWORLD, target), Some(0));
+        let spilled: Vec<(u16, u8)> = ctx
+            .read()
+            .drops(key)
+            .iter()
+            .map(|d| (d.stack.item, d.stack.count))
+            .collect();
+        assert_eq!(spilled, vec![(ITEM_DIRT, 3), (ITEM_DIAMOND, 1)]);
+        assert_eq!(
+            ctx.read().inventory(actor).unwrap().slots[0],
+            stack(ITEM_DIAMOND_AXE, 1, 1561)
+        );
+        assert_eq!(
+            ctx.read().mining(actor).map(|p| p.state.clone()),
+            Some(MiningEntry::Cooldown { remaining: 5 })
+        );
+        assert!(ctx.take_charges().is_empty());
+    }
+
+    for sword in [
+        ITEM_WOODEN_SWORD,
+        ITEM_STONE_SWORD,
+        ITEM_IRON_SWORD,
+        ITEM_GOLDEN_SWORD,
+        ITEM_DIAMOND_SWORD,
+    ] {
+        let mut state = authority();
+        let session = admit(&mut state, 182);
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        let mut inv = InventoryRecord::empty();
+        inv.slots[0] = stack(sword, 1, 10);
+        let actor = setup_player(&mut ctx, session, true, inv, &[(target, STONE)]);
+        ctx.set_mining_mode(session, MiningMode::Creative);
+        assert_eq!(resolve_mine(actor, &control(true), &ctx.read()), Ok(None));
+        provider::run(&mut ctx, call(actor)).unwrap();
+        assert_eq!(ctx.read().block(Dimension::OVERWORLD, target), Some(STONE));
+        assert_eq!(ctx.read().mining(actor), None);
+        assert!(ctx.take_charges().is_empty());
+    }
+
+    for broken_sword in [
+        ITEM_BROKEN_WOODEN_SWORD,
+        ITEM_BROKEN_STONE_SWORD,
+        ITEM_BROKEN_IRON_SWORD,
+        ITEM_BROKEN_GOLDEN_SWORD,
+        ITEM_BROKEN_DIAMOND_SWORD,
+    ] {
+        let mut state = authority();
+        let session = admit(&mut state, 183);
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        let mut inv = InventoryRecord::empty();
+        inv.slots[0] = stack(broken_sword, 1, 0);
+        let actor = setup_player(&mut ctx, session, true, inv, &[(target, BEDROCK)]);
+        ctx.set_mining_mode(session, MiningMode::Creative);
+        provider::run(&mut ctx, call(actor)).unwrap();
+        assert_eq!(ctx.read().block(Dimension::OVERWORLD, target), Some(0));
+        assert!(ctx.read().drops(key).is_empty());
+        assert_eq!(
+            ctx.read().mining(actor).map(|p| p.state.clone()),
+            Some(MiningEntry::Cooldown { remaining: 5 })
+        );
+        assert!(ctx.take_charges().is_empty());
+    }
+
+    {
+        let behind = BlockPos::new(0, 65, 2);
+        let mut state = authority();
+        let session = admit(&mut state, 184);
+        state.set_mining_mode(session, MiningMode::Creative);
+        assert_eq!(
+            state
+                .settled_read()
+                .unwrap()
+                .mining_mode(ActorKey::Player(session)),
+            MiningMode::Creative
+        );
+        let mut ctx = TickContext::restage_full(&mut state);
+        let actor = setup_player(
+            &mut ctx,
+            session,
+            true,
+            InventoryRecord::empty(),
+            &[(target, STONE), (behind, OBSIDIAN)],
+        );
+        provider::run(&mut ctx, call(actor)).unwrap();
+        assert_eq!(ctx.read().block(Dimension::OVERWORLD, target), Some(0));
+        assert_eq!(
+            ctx.read().block(Dimension::OVERWORLD, behind),
+            Some(OBSIDIAN)
+        );
+        for expected_remaining in [4u8, 3, 2, 1] {
+            provider::run(&mut ctx, call(actor)).unwrap();
+            assert_eq!(
+                ctx.read().mining(actor).map(|p| p.state.clone()),
+                Some(MiningEntry::Cooldown {
+                    remaining: expected_remaining,
+                })
+            );
+            assert_eq!(
+                ctx.read().block(Dimension::OVERWORLD, behind),
+                Some(OBSIDIAN)
+            );
+        }
+        provider::run(&mut ctx, call(actor)).unwrap();
+        assert_eq!(ctx.read().mining(actor), None);
+        assert_eq!(
+            ctx.read().block(Dimension::OVERWORLD, behind),
+            Some(OBSIDIAN)
+        );
+        provider::run(&mut ctx, call(actor)).unwrap();
+        assert_eq!(ctx.read().block(Dimension::OVERWORLD, behind), Some(0));
+        assert_eq!(
+            ctx.read().mining(actor).map(|p| p.state.clone()),
+            Some(MiningEntry::Cooldown { remaining: 5 })
+        );
+        let mut rt = ctx.read().runtime(actor).unwrap().clone();
+        rt.controls = Some(control(false));
+        ctx.stage(RuleEffect::Runtime(rt)).unwrap();
+        provider::run(&mut ctx, call(actor)).unwrap();
+        assert_eq!(ctx.read().mining(actor), None);
+        drop(ctx);
+        assert_eq!(
+            state
+                .settled_read()
+                .unwrap()
+                .mining_mode(ActorKey::Player(session)),
+            MiningMode::Creative
+        );
+        state
+            .retire(session, server::contracts::CloseReason::PeerGone)
+            .unwrap();
+        assert!(state.residents().mining_modes.is_empty());
     }
 }

@@ -61,6 +61,7 @@ pub(super) fn run_companion(
             tool_item: stack.item,
             on_ground: basis.on_ground,
             eye_in_water,
+            mode: domain::mining::MiningMode::Survival,
         },
     ) {
         MiningStepOutcome::Idle { .. } => Ok(clear_mining(ctx, actor, prior)),

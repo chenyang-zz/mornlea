@@ -215,6 +215,7 @@ impl AuthorityState {
             sleep.beds.retain(|(session, _, _)| *session != key);
         }
         self.residents.sleeping.remove(&key);
+        self.residents.mining_modes.remove(&key);
         self.release_player_resident(key, slot);
         self.source_players.entries.remove(&key);
         let raw = key.get();
