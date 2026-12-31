@@ -154,6 +154,7 @@ fn all_families(tcp: bool) {
                 item,
                 count: 1,
                 durability: 0,
+                components: None,
             };
         }
         ctx.preload_inventory(ActorKey::Player(session), inventory);
@@ -1058,6 +1059,7 @@ fn placement_delta(tcp: bool) -> Vec<server::contracts::TickPublication> {
             item: 2,
             count: 3,
             durability: 0,
+            components: None,
         };
         ctx.preload_inventory(ActorKey::Player(session), inventory);
     });

@@ -63,12 +63,12 @@ impl DragPreview {
     }
 }
 
-fn same_stack_kind(a: ItemStack, b: ItemStack) -> bool {
-    a != ItemStack::EMPTY && a.item() == b.item() && a.durability() == b.durability()
+fn same_stack_kind(a: &ItemStack, b: &ItemStack) -> bool {
+    a.same_stack_kind(b)
 }
 
-pub(crate) fn slot_max(role: SlotRole, carried: ItemStack) -> u8 {
-    if carried == ItemStack::EMPTY {
+pub(crate) fn slot_max(role: SlotRole, carried: &ItemStack) -> u8 {
+    if *carried == ItemStack::EMPTY {
         return 0;
     }
     let item_max = item_stack_limit(carried.item()).unwrap_or(0);
@@ -78,8 +78,8 @@ pub(crate) fn slot_max(role: SlotRole, carried: ItemStack) -> u8 {
     }
 }
 
-fn may_place(role: SlotRole, carried: ItemStack) -> bool {
-    if carried == ItemStack::EMPTY {
+fn may_place(role: SlotRole, carried: &ItemStack) -> bool {
+    if *carried == ItemStack::EMPTY {
         return false;
     }
     match role {
@@ -117,15 +117,15 @@ pub(crate) fn slot_accepts_drag(
     let Some(role) = kind.slot_role(slot) else {
         return false;
     };
-    if !may_place(role, carried) {
+    if !may_place(role, &carried) {
         return false;
     }
-    let max = slot_max(role, carried);
+    let max = slot_max(role, &carried);
     if max == 0 {
         return false;
     }
     let existing = state.stack_for(kind, role);
-    existing == ItemStack::EMPTY || (same_stack_kind(existing, carried) && existing.count() < max)
+    existing == ItemStack::EMPTY || (same_stack_kind(&existing, &carried) && existing.count() < max)
 }
 
 pub(crate) fn compute_drag_preview(
@@ -151,16 +151,16 @@ pub(crate) fn compute_drag_preview(
         let Some(role) = kind.slot_role(slot) else {
             continue;
         };
-        if !may_place(role, carried) {
+        if !may_place(role, &carried) {
             continue;
         }
-        let max = slot_max(role, carried);
+        let max = slot_max(role, &carried);
         if max == 0 {
             continue;
         }
         let existing = state.stack_for(kind, role);
         let quick_replace = existing == ItemStack::EMPTY
-            || (same_stack_kind(existing, carried) && existing.count() <= max);
+            || (same_stack_kind(&existing, &carried) && existing.count() <= max);
         if !quick_replace {
             continue;
         }

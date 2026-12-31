@@ -119,8 +119,8 @@ pub(crate) fn match_repair(
     if count != 2 {
         return None;
     }
-    let first = slots[found[0]];
-    let second = slots[found[1]];
+    let first = slots[found[0]].clone();
+    let second = slots[found[1]].clone();
     if first.item != second.item || first.count != 1 || second.count != 1 {
         return None;
     }
@@ -132,14 +132,7 @@ pub(crate) fn match_repair(
     if durability == 0 {
         return None;
     }
-    Some((
-        found,
-        ItemStack {
-            item: first.item,
-            count: 1,
-            durability,
-        },
-    ))
+    Some((found, ItemStack::plain(first.item, 1, durability)))
 }
 
 fn match_shapeless(size: u8, slots: &[ItemStack; CRAFTING_GRID_SLOTS]) -> Option<ItemStack> {
@@ -178,7 +171,7 @@ fn match_shapeless(size: u8, slots: &[ItemStack; CRAFTING_GRID_SLOTS]) -> Option
             found == usize::from(needed)
         });
         if all_match {
-            return Some(recipe.output);
+            return Some(recipe.output.stack());
         }
     }
     None
@@ -189,7 +182,7 @@ fn consume_shapeless(
     slots: &[ItemStack; CRAFTING_GRID_SLOTS],
 ) -> Option<[ItemStack; CRAFTING_GRID_SLOTS]> {
     let extent = usize::from(size) * usize::from(size);
-    let mut candidate = *slots;
+    let mut candidate = slots.clone();
     for stack in &mut candidate[..extent] {
         if stack.item == ITEM_NONE || stack.count == 0 {
             continue;
@@ -199,7 +192,7 @@ fn consume_shapeless(
         }
         stack.count -= 1;
         if stack.count == 0 {
-            *stack = ItemStack::default();
+            *stack = ItemStack::EMPTY;
         }
     }
     Some(candidate)
@@ -233,9 +226,9 @@ pub(crate) fn consume_grid_any(
         }
         CraftMatch::Repair { output } => {
             let ([a, b], _) = match_repair(size, slots)?;
-            let mut next = *slots;
-            next[a] = ItemStack::default();
-            next[b] = ItemStack::default();
+            let mut next = slots.clone();
+            next[a] = ItemStack::EMPTY;
+            next[b] = ItemStack::EMPTY;
             Some((next, output))
         }
     }
@@ -257,7 +250,7 @@ pub(crate) fn match_grid(
         if covers(size, &cells, pattern, origin_x, origin_y, false)
             || (pattern.mirror && covers(size, &cells, pattern, origin_x, origin_y, true))
         {
-            return Some((index, pattern.output));
+            return Some((index, pattern.output.stack()));
         }
     }
     None
@@ -275,7 +268,7 @@ pub(super) fn consume_aligned(
             let pattern_x = if mirror { pattern.width - 1 - x } else { x };
             let material = pattern.cells[y * 3 + pattern_x];
             let index = (origin_y + y) * usize::from(size) + origin_x + x;
-            let mut stack = candidate[index];
+            let mut stack = candidate[index].clone();
             if material == ITEM_NONE {
                 if stack.item != ITEM_NONE || stack.count != 0 {
                     return false;
@@ -313,7 +306,7 @@ pub(super) fn consume_grid(
     }
     let attempts = usize::from(pattern.mirror) + 1;
     for attempt in 0..attempts {
-        let mut candidate = *slots;
+        let mut candidate = slots.clone();
         if consume_aligned(
             &mut candidate,
             size,

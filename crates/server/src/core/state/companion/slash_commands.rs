@@ -2,6 +2,7 @@ use super::*;
 use crate::core::actor_placement::{
     RestoreCandidate, SpawnColumn, body_space, fits_world_height, scan_spawn_column,
 };
+use crate::core::source_player_reset::begin_reset;
 use crate::rules::slash_commands::{SlashOutcome, dimension_label};
 
 type OriginTransientInventory = (
@@ -58,10 +59,10 @@ impl AuthorityState {
             Ok(command) => command,
             Err(message) => return SlashOutcome::reply(message),
         };
-        if command.requires_operator() && !self.is_operator(player_id) {
+        if command.clone().requires_operator() && !self.is_operator(player_id) {
             return SlashOutcome::reply("Permission denied: operator privileges required.");
         }
-        if command.requires_alive_actor()
+        if command.clone().requires_alive_actor()
             && self
                 .residents
                 .actors
@@ -101,15 +102,13 @@ impl AuthorityState {
                 SlashOutcome::broadcast(format!("Weather set to {label}."))
             }
             SlashCommand::DifficultyQuery => {
-                let wire = self
-                    .residents
-                    .environment
-                    .as_ref()
-                    .map(|env| env.difficulty)
-                    .unwrap_or_else(|| {
+                let wire = self.residents.environment.as_ref().map_or_else(
+                    || {
                         self.initial_environment(RuleTunables::source_defaults())
                             .difficulty
-                    });
+                    },
+                    |env| env.difficulty,
+                );
                 let difficulty = crate::rules::player_survival::SurvivalDifficulty::from_wire(wire)
                     .unwrap_or(crate::rules::player_survival::SurvivalDifficulty::Normal);
                 SlashOutcome::reply(format!("Difficulty is {}.", difficulty_label(difficulty)))
@@ -142,14 +141,16 @@ impl AuthorityState {
                 let Some(inv) = self.residents.inventories.get_mut(&actor) else {
                     return SlashOutcome::reply("Player inventory unavailable.");
                 };
+                let count = stack.count;
+                let item = stack.item;
                 let (slots, leftover) =
-                    crate::rules::menu::transfer::insert_into_inventory(inv.slots, stack);
-                let granted = stack.count.saturating_sub(leftover.count);
+                    crate::rules::menu::transfer::insert_into_inventory(inv.slots.clone(), stack);
+                let granted = count.saturating_sub(leftover.count);
                 if granted == 0 {
                     return SlashOutcome::reply("Inventory full.");
                 }
                 inv.slots = slots;
-                SlashOutcome::reply(format!("Gave {granted}x {}.", item_label(stack.item)))
+                SlashOutcome::reply(format!("Gave {granted}x {}.", item_label(item)))
             }
             SlashCommand::Teleport {
                 dimension,
@@ -299,11 +300,12 @@ impl AuthorityState {
             .residents
             .inventories
             .get(&ActorKey::Player(session))
-            .copied()
+            .cloned()
         else {
             return Ok(None);
         };
-        let (repacked, overflow) = crate::rules::menu::clear_inventory_with_crafting(inventory);
+        let (repacked, overflow) =
+            crate::rules::menu::clear_inventory_with_crafting(inventory.clone());
         let overflow_drops = if overflow.is_empty() {
             None
         } else {
@@ -342,12 +344,8 @@ impl AuthorityState {
             .entries
             .get_mut(&session)
             .ok_or(UNAVAILABLE)?;
-        crate::core::source_player_reset::begin_reset(
-            &mut staged_actor,
-            &mut staged_runtime,
-            &entry.restore,
-        )
-        .map_err(|_| UNAVAILABLE)?;
+        let cleared = begin_reset(&mut staged_actor, &mut staged_runtime, &entry.restore)
+            .map_err(|_| UNAVAILABLE)?;
         entry
             .restore
             .restart_player(dimension, candidate.into_iter().collect())
@@ -374,6 +372,7 @@ impl AuthorityState {
         self.residents.mining.remove(&actor_key);
         self.residents.sleeping.remove(&session);
         self.views.remove(&session);
+        self.queue_cooldown_clears(session, cleared);
         Ok(())
     }
 }

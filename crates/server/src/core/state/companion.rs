@@ -187,6 +187,22 @@ impl AuthorityState {
         self.session_views = views;
     }
 
+    pub(crate) fn queue_cooldown_clears(
+        &mut self,
+        session: SessionKey,
+        groups: Vec<domain::CooldownGroup>,
+    ) {
+        for group in groups {
+            self.pending_cooldown_clears.push((session, group));
+        }
+    }
+
+    pub(crate) fn take_pending_cooldown_clears(
+        &mut self,
+    ) -> Vec<(SessionKey, domain::CooldownGroup)> {
+        std::mem::take(&mut self.pending_cooldown_clears)
+    }
+
     pub(crate) fn resident_actors(&self) -> &[ActorRecord] {
         &self.residents.actors
     }
@@ -273,12 +289,14 @@ impl AuthorityState {
                 && inv.carried.item != domain::items::ITEM_NONE
                 && inv.carried.count > 0
             {
-                let (slots, leftover) =
-                    crate::rules::menu::transfer::insert_into_inventory(inv.slots, inv.carried);
+                let (slots, leftover) = crate::rules::menu::transfer::insert_into_inventory(
+                    inv.slots.clone(),
+                    inv.carried.clone(),
+                );
                 inv.slots = slots;
-                inv.carried = leftover;
-                (leftover.item != domain::items::ITEM_NONE && leftover.count > 0)
-                    .then_some(leftover)
+                let has_leftover = leftover.item != domain::items::ITEM_NONE && leftover.count > 0;
+                inv.carried = leftover.clone();
+                has_leftover.then_some(leftover)
             } else {
                 None
             };
@@ -338,7 +356,12 @@ impl AuthorityState {
             .drops
             .get(&chunk_key)
             .cloned()
-            .unwrap_or_else(|| DropState::new(chunk_key, [storage::DropSlot::default(); 32]));
+            .unwrap_or_else(|| {
+                DropState::new(
+                    chunk_key,
+                    std::array::from_fn(|_| storage::DropSlot::default()),
+                )
+            });
         if next_drops.insert(chunk_key, &batch).is_err() {
             return false;
         }

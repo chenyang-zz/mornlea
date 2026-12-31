@@ -22,17 +22,13 @@ pub(super) fn container_stacks(record: &ContainerRecord) -> Vec<ItemStack> {
     };
     slots
         .iter()
-        .copied()
         .filter(|stack| stack.item != ITEM_NONE && stack.count > 0)
+        .cloned()
         .collect()
 }
 
 pub(super) fn output_stack(item: u16, count: u8) -> ItemStack {
-    ItemStack {
-        item,
-        count,
-        durability: 0,
-    }
+    ItemStack::plain(item, count, 0)
 }
 
 pub(super) fn mining_writes(

@@ -70,6 +70,18 @@ impl AuthorityState {
         }
     }
 
+    pub(super) fn emit_pending_cooldown_clears(&mut self, events: &mut Vec<RoutedEvent>) {
+        for (session, group) in self.take_pending_cooldown_clears() {
+            if !self.session_active(session) {
+                continue;
+            }
+            events.push(RoutedEvent::new(
+                EventRecipient::Session(session.get()),
+                Event::ItemCooldown(domain::ItemCooldown::clear(group)),
+            ));
+        }
+    }
+
     pub(super) fn emit_records(
         &mut self,
         observers: &[Observer],
@@ -85,7 +97,7 @@ impl AuthorityState {
             }
             let actor = ActorKey::Player(observer.session);
             let owner = EventRecipient::Session(observer.session.get());
-            let record = inventories.get(&actor).copied();
+            let record = inventories.get(&actor);
             let inventory_dirty =
                 observer.has_actor && outcome.inventory_dirty.contains(&observer.session);
             let crafting_dirty =
@@ -93,7 +105,7 @@ impl AuthorityState {
             if observer.has_actor
                 && let Some(record) = record
             {
-                let inventory = inventory_event(&record);
+                let inventory = inventory_event(record);
                 if view.last_inventory.as_ref() != Some(&inventory) || inventory_dirty {
                     events.push(RoutedEvent::new(owner, Event::InventoryState(inventory)));
                 }
@@ -101,11 +113,11 @@ impl AuthorityState {
             if observer.has_actor
                 && let Some(record) = record
             {
-                let crafting = (record.crafting, record.crafting_size);
+                let crafting = (record.crafting.clone(), record.crafting_size);
                 if view.last_crafting.as_ref() != Some(&crafting) || crafting_dirty {
                     let extent = crate::rules::crafting::grid_extent(record.crafting_size);
                     let matched = crate::rules::crafting::match_grid_any(extent, &record.crafting)
-                        .map(|m| domain_stack(m.output()))
+                        .map(|m| domain_stack(&m.output()))
                         .unwrap_or(ItemStack::EMPTY);
                     if let Ok(state) = CraftingState::try_new(CraftingStateParts {
                         size: record.crafting_size,

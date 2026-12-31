@@ -81,9 +81,9 @@ fn prepare_survival_interaction(
             if state.lit() != Some(true) {
                 return Ok(SurvivalAction::NoOp);
             }
-            let inventory = *view.inventory(actor).ok_or(REFUSAL)?;
+            let inventory = view.inventory(actor).ok_or(REFUSAL)?.clone();
             let slot = usize::from(inventory.selected.get());
-            let stack = inventory.slots[slot];
+            let stack = inventory.slots[slot].clone();
             if !domain::mining::is_intact_shovel(stack.item)
                 || stack.count != 1
                 || stack.durability == 0
@@ -92,12 +92,11 @@ fn prepare_survival_interaction(
             }
             let next_block = state.with_lit(false).ok_or(REFUSAL)?.id();
             let write = BlockWrite::try_new(hit.observed, next_block).map_err(|_| REFUSAL)?;
-            let mut after = inventory;
+            let mut after = inventory.clone();
             after.slots[slot] = if stack.durability > 1 {
                 ItemStack {
-                    item: stack.item,
-                    count: 1,
                     durability: stack.durability - 1,
+                    ..stack.clone()
                 }
             } else {
                 let broken = match stack.item {
@@ -105,11 +104,7 @@ fn prepare_survival_interaction(
                     ITEM_IRON_SHOVEL => ITEM_BROKEN_IRON_SHOVEL,
                     _ => return Err(REFUSAL),
                 };
-                ItemStack {
-                    item: broken,
-                    count: 1,
-                    durability: 0,
-                }
+                ItemStack::plain(broken, 1, 0)
             };
             let patch = InventoryPatch::try_new(actor, inventory, after).map_err(|_| REFUSAL)?;
             trace.borrow().check_capacity().map_err(|_| REFUSAL)?;
@@ -153,11 +148,7 @@ fn prepare_survival_interaction(
                     },
                     basis.dimension,
                     origin,
-                    vec![ItemStack {
-                        item: ITEM_BONE_MEAL,
-                        count: 1,
-                        durability: 0,
-                    }],
+                    vec![ItemStack::plain(ITEM_BONE_MEAL, 1, 0)],
                     env.tunables.drop_pickup_delay_ticks(),
                 )
                 .map_err(|_| REFUSAL)?;
@@ -166,9 +157,9 @@ fn prepare_survival_interaction(
             if level >= 7 {
                 return Ok(SurvivalAction::NoOp);
             }
-            let inventory = *view.inventory(actor).ok_or(REFUSAL)?;
+            let inventory = view.inventory(actor).ok_or(REFUSAL)?.clone();
             let slot = usize::from(inventory.selected.get());
-            let stack = inventory.slots[slot];
+            let stack = inventory.slots[slot].clone();
             let Some(chance) = domain::mining::compost_chance_percent(stack.item) else {
                 return Ok(SurvivalAction::NoOp);
             };
@@ -176,14 +167,13 @@ fn prepare_survival_interaction(
                 return Ok(SurvivalAction::NoOp);
             }
             let env = view.environment().ok_or(REFUSAL)?;
-            let mut after = inventory;
+            let mut after = inventory.clone();
             after.slots[slot] = if stack.count == 1 {
-                ItemStack::default()
+                ItemStack::EMPTY
             } else {
                 ItemStack {
-                    item: stack.item,
                     count: stack.count - 1,
-                    durability: stack.durability,
+                    ..stack
                 }
             };
             let succeeded = harvest::composter_fill(

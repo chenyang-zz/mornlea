@@ -23,7 +23,7 @@ pub(super) struct Layout {
 }
 
 impl Layout {
-    pub fn new(size: Vector2, settings: Extras) -> Option<Self> {
+    pub fn new(size: Vector2, settings: &Extras) -> Option<Self> {
         if size.x < 1. || size.y < 1. {
             return None;
         }
@@ -117,7 +117,7 @@ impl Art {
         let survival = state.context.mode == Mode::Survival;
         if spectator {
             p.spectator(state.context.spectator, &fx.menu);
-        } else if let Some(bar) = state.inventory {
+        } else if let Some(bar) = &state.inventory {
             if !p.sprite("hotbar", rect(0., 0., WIDTH, 22.)) {
                 p.panel(0., 0., WIDTH, 22.);
                 for n in 0..HOTBAR_SLOTS {
@@ -126,7 +126,7 @@ impl Art {
             }
             p.selection(bar.selected as f32 * PITCH - 1.);
             let left = state.extras.left_handed;
-            let hand = state.extras.offhand.filter(|s| s.item() != 0);
+            let hand = state.extras.offhand.as_ref().filter(|s| s.item() != 0);
             let item_x = if left { WIDTH + 10. } else { -26. };
             if hand.is_some() {
                 let (x, key) = if left {
@@ -139,11 +139,21 @@ impl Art {
                     p.inset(item_x - 2., 1.);
                 }
             }
-            for (i, stack) in bar.slots.into_iter().enumerate() {
-                p.item(stack, 3. + PITCH * i as f32, fx.pop[i]);
+            for (i, stack) in bar.slots.iter().enumerate() {
+                p.item(
+                    stack,
+                    3. + PITCH * i as f32,
+                    fx.pop[i],
+                    fx.cooldown_percent(stack),
+                );
             }
             if let Some(stack) = hand {
-                p.item(stack, item_x, fx.pop[HOTBAR_SLOTS]);
+                p.item(
+                    stack,
+                    item_x,
+                    fx.pop[HOTBAR_SLOTS],
+                    fx.cooldown_percent(stack),
+                );
             }
             if let Some(charge) = state.extras.attack
                 && charge < 1.
@@ -172,7 +182,7 @@ impl Art {
         }
         if !blocked
             && !spectator
-            && let Some(inv) = state.inventory
+            && let Some(inv) = &state.inventory
             && fx.caption_alpha() > 0.
         {
             let name = inv.selected_name.as_ref().map_or_else(
@@ -244,7 +254,7 @@ impl Painter<'_> {
         }
     }
 
-    fn item(&mut self, stack: ItemStack, x: f32, pop: f32) {
+    fn item(&mut self, stack: &ItemStack, x: f32, pop: f32, cooldown_percent: f32) {
         if stack.item() == 0 {
             return;
         }
@@ -260,6 +270,10 @@ impl Painter<'_> {
             let hue = Color::from_rgba((2. - 2. * ratio).min(1.), (2. * ratio).min(1.), 0., 1.);
             self.canvas
                 .draw_rect(rect(x + 2., 16., (13. * ratio).round(), 1.), hue);
+        }
+        if cooldown_percent > 0.0 {
+            let h = (16.0 * cooldown_percent.clamp(0.0, 1.0)).ceil().min(16.0);
+            self.fill(x, 3.0 + (16.0 - h), 16.0, h, 0xffffff7f);
         }
         if stack.count() > 1 {
             self.number(u16::from(stack.count()), x + 17., 12., Color::WHITE);
@@ -327,7 +341,7 @@ mod tests {
             (1600., 900., 3., 528., 834.),
             (1920., 1080., 4., 596., 992.),
         ] {
-            let l = Layout::new(Vector2::new(w, h), Extras::default()).unwrap();
+            let l = Layout::new(Vector2::new(w, h), &Extras::default()).unwrap();
             assert_eq!(l.scale, scale);
             assert_eq!(l.origin, Vector2::new(x, y));
             for i in 0..9 {
@@ -336,7 +350,7 @@ mod tests {
             }
             assert_eq!(l.hit(l.origin), None);
         }
-        assert!(Layout::new(Vector2::ZERO, Extras::default()).is_none());
+        assert!(Layout::new(Vector2::ZERO, &Extras::default()).is_none());
     }
 
     #[test]

@@ -7,9 +7,9 @@ use crate::presentation::{
     StableRecordKey,
 };
 
-fn stable_key() -> StableRecordKey {
+fn stable_key(topic: InventoryTopic) -> StableRecordKey {
     StableRecordKey::Inventory {
-        topic: InventoryTopic::Inventory,
+        topic,
         identity: None,
     }
 }
@@ -27,8 +27,8 @@ fn header(
     )
 }
 
-/// Projects the personal-inventory records of one immutable view, in actual
-/// source order: observation key first, then the packet record ordinal.
+/// Projects personal-inventory and item-cooldown records in source order:
+/// observation key first, then the packet record ordinal.
 pub fn project_inventory(
     view: &ProjectionView<'_>,
 ) -> Result<Vec<OrderedRecord<InventoryUiRecord>>, ClientError> {
@@ -38,14 +38,35 @@ pub fn project_inventory(
         if key.epoch() != view.frame_epoch() {
             return Err(ClientError::StaleEpoch);
         }
-        let Some(Event::InventoryState(state)) = observation
-            .event_if(|packet| matches!(packet, protocol::ServerPacket::InventoryState(_)))?
+        let Some(event) = observation.event_if(|packet| {
+            matches!(
+                packet,
+                protocol::ServerPacket::InventoryState(_) | protocol::ServerPacket::ItemCooldown(_)
+            )
+        })?
         else {
             continue;
         };
+        let (topic, operation, ui_view) = match event {
+            Event::InventoryState(state) => (
+                InventoryTopic::Inventory,
+                FamilyOperation::Upsert,
+                InventoryUiView::Inventory(state),
+            ),
+            Event::ItemCooldown(cooldown) => (
+                InventoryTopic::Cooldown,
+                if cooldown.duration_ticks() > 0 {
+                    FamilyOperation::Upsert
+                } else {
+                    FamilyOperation::Remove
+                },
+                InventoryUiView::Cooldown(cooldown),
+            ),
+            _ => continue,
+        };
         let record = InventoryUiRecord::try_new(
-            header(view, observation.source_tick(), FamilyOperation::Upsert)?,
-            InventoryUiView::Inventory(state),
+            header(view, observation.source_tick(), operation)?,
+            ui_view,
             None,
             None,
         )?;
@@ -54,7 +75,7 @@ pub fn project_inventory(
                 observation: key,
                 record_ordinal: 0,
             },
-            stable_key(),
+            stable_key(topic),
             record,
         )?);
     }

@@ -27,18 +27,39 @@ const TAG_ANY_SAND: u16 = u16::MAX - 1;
 const WORKBENCH_BLOCK: u16 = domain::blocks::WORKBENCH;
 
 #[derive(Clone, Copy)]
+struct RecipeOutput {
+    item: u16,
+    count: u8,
+    durability: u16,
+}
+
+impl RecipeOutput {
+    const fn plain(item: u16, count: u8, durability: u16) -> Self {
+        Self {
+            item,
+            count,
+            durability,
+        }
+    }
+
+    fn stack(self) -> ItemStack {
+        ItemStack::plain(self.item, self.count, self.durability)
+    }
+}
+
+#[derive(Clone, Copy)]
 struct RecipePattern {
     width: usize,
     height: usize,
     cells: [u16; CRAFTING_GRID_SLOTS],
-    output: ItemStack,
+    output: RecipeOutput,
     mirror: bool,
 }
 
 #[derive(Clone, Copy)]
 struct ShapelessRecipe {
     ingredients: &'static [(u16, u8)],
-    output: ItemStack,
+    output: RecipeOutput,
 }
 
 mod recipes;

@@ -205,8 +205,12 @@ fn ready_chunk(cells: &[(BlockPos, u16)], drops: Vec<storage::DropSlot>) -> stor
         sections,
         biomes: storage::uniform_biome_sections(0),
         drops,
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        furnaces: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        chests: std::iter::repeat_with(|| Default::default())
+            .take(16)
+            .collect(),
     }
 }
 
@@ -226,7 +230,9 @@ fn ready(
 }
 
 fn slots() -> Vec<storage::DropSlot> {
-    vec![Default::default(); 32]
+    std::iter::repeat_with(|| Default::default())
+        .take(32)
+        .collect()
 }
 
 #[test]
@@ -354,6 +360,7 @@ fn full_slots_clear_grass_but_preserve_drop_bearing_targets() {
                 item: 5,
                 count: 64,
                 durability: 0,
+                components: None,
             },
             block_index: 0,
             age_ticks: 0,
@@ -432,6 +439,7 @@ fn partial_slot_merges_with_delay_and_f1_reload() {
             item: 5,
             count: 64,
             durability: 0,
+            components: None,
         },
         block_index: 0,
         age_ticks: 0,
@@ -444,6 +452,7 @@ fn partial_slot_merges_with_delay_and_f1_reload() {
             item: 57,
             count: 63,
             durability: 0,
+            components: None,
         },
         block_index: chunk_block_index(sapling),
         age_ticks: 8,

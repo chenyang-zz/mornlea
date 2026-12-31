@@ -1168,6 +1168,7 @@ fn drop_upserts(tick: u64, id: DropId) -> ServerPacket {
                 item: 1,
                 count: 1,
                 durability: 0,
+                components: None,
             }],
         )
         .expect("drop upserts"),

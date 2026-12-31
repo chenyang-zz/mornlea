@@ -82,7 +82,7 @@ fn crafting_state(
 ) -> CraftingState {
     let mut slots = [ItemStack::EMPTY; 9];
     for (index, value) in cells {
-        slots[*index] = *value;
+        slots[*index] = value.clone();
     }
     CraftingState::try_new(CraftingStateParts {
         size,
@@ -409,6 +409,7 @@ fn view_tag(record: &InventoryUiRecord) -> InventoryTopic {
         InventoryUiView::Chest(_) => InventoryTopic::Chest,
         InventoryUiView::Closed(_) => InventoryTopic::Closed,
         InventoryUiView::Rejected(_) => InventoryTopic::Rejected,
+        InventoryUiView::Cooldown(_) => InventoryTopic::Cooldown,
     }
 }
 
@@ -585,8 +586,8 @@ fn accepted_move_and_rejection_remain_distinct_records() {
     let mut provider = admitted_mirror();
     let opened = chest_state(9, vec![(0, stack(ITEM_STONE, 5))]);
     let moved = chest_state(9, vec![(1, stack(ITEM_COAL, 2))]);
-    commit(&mut provider, Event::ChestState(opened));
-    commit(&mut provider, Event::ChestState(moved));
+    commit(&mut provider, Event::ChestState(opened.clone()));
+    commit(&mut provider, Event::ChestState(moved.clone()));
     commit(
         &mut provider,
         Event::CommandRejected(CommandRejection::new(7, RejectReason::InvalidInput)),
@@ -1231,9 +1232,9 @@ fn per_size_crafting_publications_share_the_latest_wins_topic() {
         ItemStack::EMPTY,
     );
     let cleared = crafting_state(CraftingSize::Personal, &[], ItemStack::EMPTY);
-    commit(&mut provider, Event::CraftingState(personal));
-    commit(&mut provider, Event::CraftingState(workbench));
-    commit(&mut provider, Event::CraftingState(cleared));
+    commit(&mut provider, Event::CraftingState(personal.clone()));
+    commit(&mut provider, Event::CraftingState(workbench.clone()));
+    commit(&mut provider, Event::CraftingState(cleared.clone()));
 
     let fixture = view_fixture();
     let view = fixture.view_of(&provider);

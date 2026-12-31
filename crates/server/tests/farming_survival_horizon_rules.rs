@@ -133,7 +133,7 @@ fn player_record(
             respawn_present: false,
             respawn_position: [0.0; 3],
             respawn_dimension: 0,
-            armor: [ItemStack::default(); 4],
+            armor: std::array::from_fn(|_| ItemStack::default()),
         }),
     )
     .expect("player")
@@ -183,6 +183,7 @@ fn player_runtime(
             respawn: None,
             workbench: None,
         },
+        item_cooldowns: Default::default(),
     }
 }
 
@@ -260,6 +261,7 @@ fn survival_rules_cover_rotten_flesh_drowning_and_damage_wakes_sleeper() {
         item: ITEM_ROTTEN_FLESH,
         count: 1,
         durability: 0,
+        components: None,
     };
     ctx.preload_inventory(actor, inv);
     for _ in 0..32 {
@@ -358,6 +360,7 @@ fn farmland_bonemeal_and_preserved_mornlea_mechanics() {
         item: ITEM_BONE_MEAL,
         count: 4,
         durability: 0,
+        components: None,
     };
     ctx.preload_inventory(actor, inv);
     let crop_pos = BlockPos::new(0, 10, 1);

@@ -1512,6 +1512,7 @@ fn companion_stack(item: u16, count: u8, durability: u16) -> ItemStack {
         item,
         count,
         durability,
+        components: None,
     }
 }
 
@@ -1670,7 +1671,7 @@ fn player_armor_section_is_the_fixed_twenty_byte_tail() {
     let encoded = encode_player(&save).expect("encode armored player");
 
     let mut unequipped = save.clone();
-    unequipped.armor = [ItemStack::default(); 4];
+    unequipped.armor = [ItemStack::EMPTY; 4];
     let plain = encode_player(&unequipped).expect("encode unequipped player");
     assert_eq!(encoded.len(), plain.len());
     assert_eq!(
@@ -1689,6 +1690,7 @@ fn player_armor_section_is_the_fixed_twenty_byte_tail() {
         item: 59,
         count: 1,
         durability: 120,
+        components: None,
     };
     assert!(encode_player(&wrong_slot).is_err());
 
@@ -1697,6 +1699,7 @@ fn player_armor_section_is_the_fixed_twenty_byte_tail() {
         item: 59,
         count: 1,
         durability: 0,
+        components: None,
     };
     assert!(encode_player(&broken).is_err());
 }
@@ -1853,6 +1856,7 @@ fn synthetic_chunk() -> Chunk {
             item: 1,
             count: 12,
             durability: 0,
+            components: None,
         },
         block_index: 2 * 4096 + 5,
         age_ticks: 71,
@@ -1865,6 +1869,7 @@ fn synthetic_chunk() -> Chunk {
             item: 10,
             count: 1,
             durability: 131,
+            components: None,
         },
         block_index: 2 * 4096 + 6,
         age_ticks: 4,
@@ -1880,16 +1885,19 @@ fn synthetic_chunk() -> Chunk {
             item: 6,
             count: 3,
             durability: 0,
+            components: None,
         },
         fuel: ItemStack {
             item: 5,
             count: 2,
             durability: 0,
+            components: None,
         },
         output: ItemStack {
             item: 7,
             count: 1,
             durability: 0,
+            components: None,
         },
         progress_ticks: 120,
         burn_ticks: 900,
@@ -1905,10 +1913,12 @@ fn synthetic_chunk() -> Chunk {
         generation: 7,
         active: true,
         block_index: 2 * 4096 + 1,
-        items: std::array::from_fn(|index| ItemStack {
-            item: if index == 0 { 1 } else { 0 },
-            count: if index == 0 { 5 } else { 0 },
-            durability: 0,
+        items: std::array::from_fn(|index| {
+            if index == 0 {
+                ItemStack::plain(1, 5, 0)
+            } else {
+                ItemStack::EMPTY
+            }
         }),
     };
     chests[1] = ChestSlot {
@@ -2160,7 +2170,7 @@ fn chunk_decode_rejects_container_slots_pointing_at_the_wrong_block() {
         generation: 6,
         active: true,
         block_index: 2 * 4096,
-        ..shared.furnaces[1]
+        ..shared.furnaces[1].clone()
     };
     let save = ChunkSave {
         key: CHUNK_FIXTURE_KEY,
@@ -2227,31 +2237,37 @@ fn fixture_player_save(revision: u64) -> PlayerSave {
         item: 1,
         count: 64,
         durability: 0,
+        components: None,
     };
     inventory.hotbar.slots[4] = ItemStack {
         item: 10,
         count: 1,
         durability: 131,
+        components: None,
     };
     inventory.hotbar.slots[6] = ItemStack {
         item: 3,
         count: 1,
         durability: 0,
+        components: None,
     };
     inventory.backpack[0] = ItemStack {
         item: 2,
         count: 12,
         durability: 0,
+        components: None,
     };
     inventory.backpack[7] = ItemStack {
         item: 11,
         count: 1,
         durability: 250,
+        components: None,
     };
     inventory.backpack[26] = ItemStack {
         item: 1,
         count: 5,
         durability: 0,
+        components: None,
     };
     PlayerSave {
         player_id: player_id(),
@@ -2275,7 +2291,7 @@ fn fixture_player_save(revision: u64) -> PlayerSave {
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
-        armor: [ItemStack::default(); 4],
+        armor: [ItemStack::EMPTY; 4],
     }
 }
 
@@ -2285,16 +2301,19 @@ fn armor_fixture_stacks() -> [ItemStack; 4] {
             item: 58,
             count: 1,
             durability: 165,
+            components: None,
         },
         ItemStack {
             item: 59,
             count: 1,
             durability: 120,
+            components: None,
         },
         ItemStack {
             item: 60,
             count: 1,
             durability: 100,
+            components: None,
         },
         ItemStack::default(),
     ]

@@ -48,10 +48,11 @@ use terrain::{
 };
 mod players;
 use players::{emit_companions, emit_remotes};
+mod drops;
+use drops::emit_drops;
 mod entities;
 use entities::{
-    emit_drops, emit_falling_blocks, emit_hostiles, emit_passives, emit_primed_tnts,
-    emit_projectiles,
+    emit_falling_blocks, emit_hostiles, emit_passives, emit_primed_tnts, emit_projectiles,
 };
 mod inventory;
 use inventory::{container_event, domain_stack, domain_stacks, inventory_event};
@@ -209,5 +210,7 @@ struct SourceProjectionWork {
     early: Vec<RoutedEvent>,
 }
 
+#[cfg(test)]
+mod drop_batch_tests;
 #[cfg(test)]
 mod tests;

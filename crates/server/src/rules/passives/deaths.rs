@@ -86,30 +86,18 @@ fn rehearse_loot(
         PassiveKind::Cow => {
             let beef = cow_raw_beef_count(environment.seed, environment.world_time, id.get());
             if beef > 0 {
-                stacks.push(ItemStack {
-                    item: ITEM_RAW_BEEF,
-                    count: beef,
-                    durability: 0,
-                });
+                stacks.push(ItemStack::plain(ITEM_RAW_BEEF, beef, 0));
             }
             let leather = cow_leather_count(environment.seed, environment.world_time, id.get());
             if leather > 0 {
-                stacks.push(ItemStack {
-                    item: ITEM_LEATHER,
-                    count: leather,
-                    durability: 0,
-                });
+                stacks.push(ItemStack::plain(ITEM_LEATHER, leather, 0));
             }
         }
         PassiveKind::Chicken => {
             let feathers =
                 chicken_feather_count(environment.seed, environment.world_time, id.get());
             if feathers > 0 {
-                stacks.push(ItemStack {
-                    item: ITEM_FEATHER,
-                    count: feathers,
-                    durability: 0,
-                });
+                stacks.push(ItemStack::plain(ITEM_FEATHER, feathers, 0));
             }
         }
     }
@@ -205,6 +193,7 @@ fn neutral_passive_runtime(key: ActorKey, aux: ActorAux) -> ActorRuntime {
         bow: None,
         path: None,
         drag: None,
+        item_cooldowns: domain::ItemCooldowns::default(),
         aux,
     }
 }

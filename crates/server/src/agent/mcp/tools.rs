@@ -306,7 +306,7 @@ fn inventory_tool(lease: &SnapshotLease, input: &[u8]) -> Result<ToolSuccess, To
     let mut first = true;
     for slot in offset..end {
         tool_checkpoint(lease)?;
-        let stack = lease.snapshot().companion.inventory[slot as usize];
+        let stack = &lease.snapshot().companion.inventory[slot as usize];
         if stack.item == 0 {
             continue;
         }

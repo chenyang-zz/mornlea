@@ -210,14 +210,14 @@ impl ProjectileDespawn {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ItemDropParts {
     pub id: DropId,
     pub block_index: u32,
     pub stack: ItemStack,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ItemDrop {
     id: DropId,
     block_index: u32,
@@ -237,16 +237,16 @@ impl ItemDrop {
         })
     }
 
-    pub fn id(self) -> DropId {
+    pub fn id(&self) -> DropId {
         self.id
     }
 
-    pub fn block_index(self) -> u32 {
+    pub fn block_index(&self) -> u32 {
         self.block_index
     }
 
-    pub fn stack(self) -> ItemStack {
-        self.stack
+    pub fn stack(&self) -> ItemStack {
+        self.stack.clone()
     }
 }
 

@@ -40,6 +40,7 @@ mod forget_chunks;
 mod frame;
 mod hostile;
 mod inventory_state;
+mod item_cooldown;
 mod item_drop;
 mod item_stack;
 mod keep_alive;
@@ -137,12 +138,14 @@ pub use hostile::{
 pub use inventory_state::{
     ARMOR_SLOTS, BACKPACK_SLOTS, HOTBAR_SLOTS, INVENTORY_STATE_WIRE_BYTES, InventoryState,
 };
+pub use item_cooldown::{COOLDOWN_GROUP_ITEM, COOLDOWN_GROUP_NAMED, ItemCooldown};
 pub use item_drop::{
     DROP_ID_WIRE_BYTES, DropId, ITEM_DROP_WIRE_BYTES, ItemDrop, ItemDropRemoves, ItemDropUpserts,
     MAX_ITEM_DROP_BATCH,
 };
 pub use item_stack::{
-    ITEM_COAL, ITEM_ID_MAX, ITEM_NONE, ITEM_STONE, ITEM_STONE_PICKAXE, ItemStack, smelting_output,
+    ITEM_COAL, ITEM_HAS_COMPONENTS_BIT, ITEM_ID_MAX, ITEM_NONE, ITEM_STONE, ITEM_STONE_PICKAXE,
+    ItemStack, MAX_ITEM_COMPONENTS_WIRE_BYTES, STACK_FIXED_WIRE_BYTES, smelting_output,
     valid_furnace_output,
 };
 pub use keep_alive::{KeepAlive, KeepAliveReply};

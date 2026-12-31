@@ -209,6 +209,8 @@ impl AuthorityState {
         self.current_sessions.remove(&key);
         self.occupied = self.occupied.saturating_sub(1);
         self.session_views.remove(&key);
+        self.pending_cooldown_clears
+            .retain(|(session, _)| *session != key);
         if let Some(sleep) = &mut self.residents.sleep_record {
             sleep.beds.retain(|(session, _, _)| *session != key);
         }

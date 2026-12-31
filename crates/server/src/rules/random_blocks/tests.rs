@@ -276,6 +276,7 @@ fn leaf_decay_chunk(pos: BlockPos, block: u16, occupied_slots: usize) -> Chunk {
             generation: i as u32 + 1,
             active: true,
             stack: ItemStack {
+                components: None,
                 item: ITEM_STONE,
                 count: 64,
                 durability: 0,

@@ -71,16 +71,19 @@ fn body(last: u8) -> CompanionBody {
         item: 1,
         count: 64,
         durability: 0,
+        components: None,
     };
     body.inventory.hotbar.slots[4] = ItemStack {
         item: 10,
         count: 1,
         durability: 131,
+        components: None,
     };
     body.inventory.backpack[0] = ItemStack {
         item: 20,
         count: 7,
         durability: 0,
+        components: None,
     };
     body
 }

@@ -123,7 +123,7 @@ fn player_actor_in(
         respawn_present: false,
         respawn_position: [0.0, 0.0, 0.0],
         respawn_dimension: 0,
-        armor: [ItemStack::default(); 4],
+        armor: std::array::from_fn(|_| ItemStack::default()),
     };
     ActorRecord::try_new(
         server::contracts::ActorKey::Player(session),
@@ -208,6 +208,7 @@ fn stage_controls(context: &mut TickContext<'_>, request: StageControlsRequest) 
                 respawn: None,
                 workbench: None,
             },
+            item_cooldowns: Default::default(),
         }))
         .expect("runtime");
 }
@@ -797,6 +798,7 @@ fn night_entry_preserves_staged_workbench_anchor() {
                 respawn: None,
                 workbench: Some(bench),
             },
+            item_cooldowns: Default::default(),
         }))
         .expect("runtime");
     let carried = SleepState::try_new(Vec::new(), u64::from(EXPECTED_MORNING_OFFSET), None)
@@ -1372,6 +1374,7 @@ fn replacement_session_full_record_refuses_without_effect() {
         item: 2,
         count: 3,
         durability: 0,
+        components: None,
     };
     context.preload_inventory(actor, inventory);
     context.set_sleep_record(carried.clone());

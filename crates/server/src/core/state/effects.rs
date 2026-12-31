@@ -65,7 +65,7 @@ impl<'a> TickContext<'a> {
             inventories: self
                 .inventories
                 .iter()
-                .map(|(key, inventory)| (*key, *inventory))
+                .map(|(key, inventory)| (*key, inventory.clone()))
                 .collect(),
             containers: self
                 .container_chunks

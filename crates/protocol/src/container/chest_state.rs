@@ -4,10 +4,9 @@ use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 use crate::item_stack::{self, ItemStack};
+use crate::login::MAX_SMALL_PAYLOAD_BYTES;
 
 pub const CHEST_SLOTS: usize = 27;
-
-const CHEST_STATE_WIRE_BYTES: usize = 18 + CHEST_SLOTS * 5;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ChestState {
@@ -37,7 +36,16 @@ impl ChestState {
 
     pub fn encoded_len(&self) -> Result<usize, ProtocolError> {
         self.valid()?;
-        Ok(CHEST_STATE_WIRE_BYTES)
+        let mut length = 18usize;
+        for stack in &self.items {
+            length = length
+                .checked_add(item_stack::encoded_len(stack)?)
+                .ok_or(ProtocolError::Allocation)?;
+        }
+        if length > MAX_SMALL_PAYLOAD_BYTES {
+            return Err(ProtocolError::Allocation);
+        }
+        Ok(length)
     }
 
     pub fn encode_into(&self, dst: &mut [u8]) -> Result<usize, ProtocolError> {
@@ -45,7 +53,7 @@ impl ChestState {
         publish_packet(length, dst, |writer: &mut SliceWriter<'_>| {
             self.chest.write_into(writer);
             for stack in &self.items {
-                item_stack::write_into(*stack, writer);
+                item_stack::write_into(stack, writer);
             }
         })
     }

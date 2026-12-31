@@ -193,6 +193,7 @@ fn final_temperature_matches_source_solstice_and_altitude_anchors() {
 fn final_mining_and_armor_observe_latest_resident_values() {
     let (mut seeded, environment) = fixture();
     seeded.inventory.armor[1] = ItemStack {
+        components: None,
         item: 59,
         count: 1,
         durability: 240,

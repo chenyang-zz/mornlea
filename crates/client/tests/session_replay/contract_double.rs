@@ -941,7 +941,7 @@ fn exact_source_mapping() {
     );
     let crafting_state = protocol::CraftingState::new(
         protocol::CRAFTING_GRID_SIZE_WORKBENCH,
-        [ItemStack::try_new(0, 0, 0).expect("empty"); 9],
+        std::array::from_fn(|_| ItemStack::EMPTY),
         ItemStack::try_new(0, 0, 0).expect("empty"),
     )
     .expect("crafting state");

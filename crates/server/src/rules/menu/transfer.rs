@@ -27,14 +27,14 @@ impl MenuSession {
                 } else {
                     start + offset
                 };
-                if !self.may_place(dest, *source) {
+                if !self.may_place(dest, source) {
                     continue;
                 }
                 let target = self.get(dest);
-                if !same_stack_kind(target, *source) {
+                if !same_stack_kind(&target, source) {
                     continue;
                 }
-                let max = self.slot_max(dest, target);
+                let max = self.slot_max(dest, &target);
                 if target.count >= max {
                     continue;
                 }
@@ -43,9 +43,8 @@ impl MenuSession {
                 self.set(
                     dest,
                     ItemStack {
-                        item: target.item,
                         count: target.count + moved,
-                        durability: target.durability,
+                        ..target
                     },
                 );
                 changed = true;
@@ -62,10 +61,10 @@ impl MenuSession {
                 if self.get(dest).item != ITEM_NONE {
                     continue;
                 }
-                if !self.may_place(dest, *source) {
+                if !self.may_place(dest, source) {
                     continue;
                 }
-                let max = self.slot_max(dest, *source);
+                let max = self.slot_max(dest, source);
                 if max == 0 {
                     continue;
                 }
@@ -79,7 +78,7 @@ impl MenuSession {
             }
         }
         if source.count == 0 {
-            *source = ItemStack::default();
+            *source = ItemStack::EMPTY;
         }
         changed
     }
@@ -90,7 +89,7 @@ pub(crate) fn insert_into_inventory(
     source: ItemStack,
 ) -> ([ItemStack; INVENTORY_SLOTS], ItemStack) {
     if source.item == ITEM_NONE || source.count == 0 {
-        return (slots, ItemStack::default());
+        return (slots, ItemStack::EMPTY);
     }
     let Some(limit) = item_stack_limit(source.item) else {
         return (slots, source);
@@ -104,10 +103,10 @@ pub(crate) fn insert_into_inventory(
     ] {
         for current in slots.iter_mut().take(last).skip(first) {
             if remaining == 0 {
-                return (slots, ItemStack::default());
+                return (slots, ItemStack::EMPTY);
             }
             if merge {
-                if !same_stack_kind(*current, source) || current.count >= limit {
+                if !same_stack_kind(current, &source) || current.count >= limit {
                     continue;
                 }
             } else if current.item != ITEM_NONE {
@@ -116,22 +115,20 @@ pub(crate) fn insert_into_inventory(
             let base = if merge { current.count } else { 0 };
             let moved = (limit - base).min(remaining);
             *current = ItemStack {
-                item: source.item,
                 count: base + moved,
-                durability: source.durability,
+                ..source.clone()
             };
             remaining -= moved;
         }
     }
     if remaining == 0 {
-        (slots, ItemStack::default())
+        (slots, ItemStack::EMPTY)
     } else {
         (
             slots,
             ItemStack {
-                item: source.item,
                 count: remaining,
-                durability: source.durability,
+                ..source
             },
         )
     }

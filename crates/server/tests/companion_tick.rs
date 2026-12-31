@@ -186,7 +186,7 @@ fn stored_player(tag: u8, name: &str, position: [f32; 3]) -> PlayerSave {
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
-        armor: [ItemStack::default(); 4],
+        armor: std::array::from_fn(|_| ItemStack::default()),
     }
 }
 
@@ -259,6 +259,7 @@ fn companion_runtime(id: CompanionId) -> ActorRuntime {
             mining_target: None,
             completed_mine: None,
         },
+        item_cooldowns: Default::default(),
     }
 }
 
@@ -268,11 +269,13 @@ fn companion_inventory() -> InventoryRecord {
         item: ITEM_DIRT,
         count: 12,
         durability: 0,
+        components: None,
     };
     record.slots[3] = ItemStack {
         item: ITEM_STONE,
         count: 5,
         durability: 0,
+        components: None,
     };
     record
 }
@@ -290,7 +293,9 @@ fn air_chunk() -> Chunk {
             24
         ],
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
         furnaces: vec![FurnaceSlot::default(); 32],
         chests: vec![ChestSlot::default(); 16],
     }
@@ -533,12 +538,12 @@ impl World {
     }
 
     fn inventory(&self) -> InventoryRecord {
-        *self
-            .state
+        self.state
             .settled_read()
             .unwrap()
             .inventory(ActorKey::Companion(amu()))
             .expect("companion inventory")
+            .clone()
     }
 
     fn stored(&self) -> StoredCompanionTask {

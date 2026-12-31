@@ -234,7 +234,7 @@ fn resolved_stack(
     subject: &str,
     parsed: &ParsedStack,
 ) -> Result<ItemStack, DispatchError> {
-    parsed.resolved.map_err(|error| {
+    parsed.resolved.clone().map_err(|error| {
         invalid_case(
             case,
             format!("{subject} slot construction disagrees with the classification: {error:?}"),
@@ -293,7 +293,7 @@ fn raw_stack_list(stacks: &[ParsedStack]) -> Value {
     )
 }
 
-fn stack_fields(stack: ItemStack) -> JsonMap {
+fn stack_fields(stack: &ItemStack) -> JsonMap {
     let mut fields = JsonMap::new();
     fields.insert("item".to_string(), Value::from(stack.item()));
     fields.insert("count".to_string(), Value::from(stack.count()));
@@ -305,7 +305,7 @@ fn stack_list(stacks: &[ItemStack]) -> Value {
     Value::Array(
         stacks
             .iter()
-            .map(|stack| Value::Object(stack_fields(*stack)))
+            .map(|stack| Value::Object(stack_fields(stack)))
             .collect(),
     )
 }
@@ -379,11 +379,11 @@ fn execute_inventory_state(
             let armor_slots = resolved_stacks(case, subject, &armor)?;
             let carried_stack = resolved_stack(case, subject, &carried)?;
             let mut hotbar_array = [ItemStack::EMPTY; HotbarSlot::COUNT as usize];
-            hotbar_array.copy_from_slice(&hotbar_slots);
+            hotbar_array.clone_from_slice(&hotbar_slots);
             let mut backpack_array = [ItemStack::EMPTY; BACKPACK_SLOTS];
-            backpack_array.copy_from_slice(&backpack_slots);
+            backpack_array.clone_from_slice(&backpack_slots);
             let mut armor_array = [ItemStack::EMPTY; domain::items::ARMOR_SLOTS];
-            armor_array.copy_from_slice(&armor_slots);
+            armor_array.clone_from_slice(&armor_slots);
             let state = InventoryState::try_new(InventoryStateParts {
                 selected,
                 hotbar: hotbar_array,
@@ -399,7 +399,7 @@ fn execute_inventory_state(
             fields.insert("armor".to_string(), stack_list(state.armor()));
             fields.insert(
                 "carried".to_string(),
-                Value::Object(stack_fields(state.carried())),
+                Value::Object(stack_fields(&state.carried())),
             );
             Ok(normalized_ok(subject, fields))
         }
@@ -465,7 +465,7 @@ fn verify_inventory_rejection(
                 .parse()
                 .map_err(|_| classification_conflict(case, subject, rule))?;
             match array.get(index) {
-                Some(parsed) => parsed.resolved.map(|_| ()),
+                Some(parsed) => parsed.resolved.as_ref().map(|_| ()).map_err(|e| *e),
                 None => return Err(classification_conflict(case, subject, rule)),
             }
         }
@@ -506,7 +506,7 @@ fn execute_crafting_state(
             let slot_stacks = resolved_stacks(case, subject, &slots)?;
             let output_stack = resolved_stack(case, subject, &output)?;
             let mut slot_array = [ItemStack::EMPTY; CRAFTING_GRID_SLOTS];
-            slot_array.copy_from_slice(&slot_stacks);
+            slot_array.clone_from_slice(&slot_stacks);
             let state = CraftingState::try_new(CraftingStateParts {
                 size: semantic_size,
                 slots: slot_array,
@@ -527,7 +527,7 @@ fn execute_crafting_state(
             fields.insert("slots".to_string(), stack_list(state.slots()));
             fields.insert(
                 "output".to_string(),
-                Value::Object(stack_fields(state.output())),
+                Value::Object(stack_fields(&state.output())),
             );
             Ok(normalized_ok(subject, fields))
         }
@@ -602,7 +602,7 @@ fn verify_crafting_rejection(
             let slot_stacks = resolved_stacks(case, subject, slots)?;
             let output_stack = resolved_stack(case, subject, output)?;
             let mut slot_array = [ItemStack::EMPTY; CRAFTING_GRID_SLOTS];
-            slot_array.copy_from_slice(&slot_stacks);
+            slot_array.clone_from_slice(&slot_stacks);
             CraftingState::try_new(CraftingStateParts {
                 size: semantic_size,
                 slots: slot_array,
@@ -610,14 +610,14 @@ fn verify_crafting_rejection(
             })
             .map(|_| ())
         }
-        "crafting_state.output" => output.resolved.map(|_| ()),
+        "crafting_state.output" => output.resolved.as_ref().map(|_| ()).map_err(|e| *e),
         rule => {
             let index: usize = rule
                 .strip_prefix("crafting_state.slot_")
                 .and_then(|index| index.parse().ok())
                 .ok_or_else(|| classification_conflict(case, subject, rule))?;
             match slots.get(index) {
-                Some(parsed) => parsed.resolved.map(|_| ()),
+                Some(parsed) => parsed.resolved.as_ref().map(|_| ()).map_err(|e| *e),
                 None => return Err(classification_conflict(case, subject, rule)),
             }
         }
@@ -680,15 +680,15 @@ fn execute_furnace_state(
             );
             fields.insert(
                 "input".to_string(),
-                Value::Object(stack_fields(state.input())),
+                Value::Object(stack_fields(&state.input())),
             );
             fields.insert(
                 "fuel".to_string(),
-                Value::Object(stack_fields(state.fuel())),
+                Value::Object(stack_fields(&state.fuel())),
             );
             fields.insert(
                 "output".to_string(),
-                Value::Object(stack_fields(state.output())),
+                Value::Object(stack_fields(&state.output())),
             );
             fields.insert(
                 "progress_ticks".to_string(),
@@ -937,7 +937,7 @@ fn execute_chest_state(
             let reference = construct_container_ref(case, subject, &container, kind)?;
             let item_stacks = resolved_stacks(case, subject, &items)?;
             let mut item_array = [ItemStack::EMPTY; CHEST_SLOTS];
-            item_array.copy_from_slice(&item_stacks);
+            item_array.clone_from_slice(&item_stacks);
             let state = ChestState::try_new(ChestStateParts {
                 container: reference,
                 items: item_array,
@@ -1038,7 +1038,7 @@ fn verify_chest_rejection(
                 .and_then(|index| index.parse().ok())
                 .ok_or_else(|| classification_conflict(case, subject, rule))?;
             match items.get(index) {
-                Some(parsed) => parsed.resolved.map(|_| ()),
+                Some(parsed) => parsed.resolved.as_ref().map(|_| ()).map_err(|e| *e),
                 None => return Err(classification_conflict(case, subject, rule)),
             }
         }

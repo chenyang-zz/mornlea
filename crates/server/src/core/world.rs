@@ -420,27 +420,15 @@ impl ReadyChunk {
             pages: self.pages.clone(),
             network_compact_sections: self.network_compact_sections,
             estimate_valid: self.estimate_valid,
-            drops: drops.map(|state| state.slots).unwrap_or_else(|| {
-                self.base
-                    .drops
-                    .as_slice()
-                    .try_into()
-                    .expect("validated drop slots")
-            }),
-            furnaces: containers.map(|state| state.furnaces).unwrap_or_else(|| {
-                self.base
-                    .furnaces
-                    .as_slice()
-                    .try_into()
-                    .expect("validated furnace slots")
-            }),
-            chests: containers.map(|state| state.chests).unwrap_or_else(|| {
-                self.base
-                    .chests
-                    .as_slice()
-                    .try_into()
-                    .expect("validated chest slots")
-            }),
+            drops: drops
+                .map(|state| state.slots.clone())
+                .unwrap_or_else(|| std::array::from_fn(|i| self.base.drops[i].clone())),
+            furnaces: containers
+                .map(|state| state.furnaces.clone())
+                .unwrap_or_else(|| std::array::from_fn(|i| self.base.furnaces[i].clone())),
+            chests: containers
+                .map(|state| state.chests.clone())
+                .unwrap_or_else(|| std::array::from_fn(|i| self.base.chests[i].clone())),
         }))
     }
 

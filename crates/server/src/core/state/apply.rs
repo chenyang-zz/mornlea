@@ -332,7 +332,7 @@ impl<'a> TickContext<'a> {
                         }
                     };
                     examined += 1;
-                    let mut candidate = *slot;
+                    let mut candidate = slot.clone();
                     if step(
                         &mut candidate,
                         env_tunables.furnace_burn_ticks().max(1),
@@ -389,9 +389,9 @@ impl<'a> TickContext<'a> {
                         generation: record.reference.generation(),
                         active: true,
                         block_index: 0,
-                        input: slots[0],
-                        fuel: slots[1],
-                        output: slots[2],
+                        input: slots[0].clone(),
+                        fuel: slots[1].clone(),
+                        output: slots[2].clone(),
                         burn_ticks: u16::try_from(*fuel)
                             .map_err(|_| ServerError::InvalidInput { field: "fuel" })?,
                         burn_total: u16::try_from(*burn_total).map_err(|_| {

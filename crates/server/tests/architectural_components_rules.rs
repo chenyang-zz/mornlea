@@ -65,6 +65,7 @@ fn stack(item: u16, count: u8) -> ItemStack {
         item,
         count,
         durability: 0,
+        components: None,
     }
 }
 
@@ -103,9 +104,15 @@ fn make_chunk(cells: &[(BlockPos, u16)]) -> Chunk {
     Chunk {
         sections,
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        furnaces: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        chests: std::iter::repeat_with(|| Default::default())
+            .take(16)
+            .collect(),
     }
 }
 
@@ -164,7 +171,7 @@ fn spawn_player(
                 respawn_present: false,
                 respawn_position: [0.0; 3],
                 respawn_dimension: 0,
-                armor: [ItemStack::default(); 4],
+                armor: std::array::from_fn(|_| ItemStack::default()),
             }),
         )
         .unwrap(),
@@ -194,6 +201,7 @@ fn spawn_player(
             respawn: None,
             workbench: None,
         },
+        item_cooldowns: Default::default(),
     }))
     .unwrap();
     let mut inv = InventoryRecord::empty();
@@ -204,6 +212,7 @@ fn spawn_player(
             item: held_item,
             count,
             durability,
+            components: None,
         };
     }
     ctx.preload_inventory(actor, inv);
@@ -258,17 +267,17 @@ fn all_twelve_architectural_recipes_craft_expected_outputs() {
     let mut ctx = TickContext::harness_full(&mut auth);
     setup_world(&mut ctx, &[]);
     let actor = spawn_player(&mut ctx, session, [0.5, 64.0, 0.5], 0.0, 0.0, 0, 0);
-    let empty = ItemStack::default();
+    const EMPTY: ItemStack = ItemStack::EMPTY;
 
     let cases: &[([ItemStack; 9], ItemStack, CraftingSize)] = &[
         (
             [
                 stack(ITEM_OAK_PLANKS, 1),
-                empty,
-                empty,
+                EMPTY,
+                EMPTY,
                 stack(ITEM_OAK_PLANKS, 1),
                 stack(ITEM_OAK_PLANKS, 1),
-                empty,
+                EMPTY,
                 stack(ITEM_OAK_PLANKS, 1),
                 stack(ITEM_OAK_PLANKS, 1),
                 stack(ITEM_OAK_PLANKS, 1),
@@ -279,11 +288,11 @@ fn all_twelve_architectural_recipes_craft_expected_outputs() {
         (
             [
                 stack(ITEM_COBBLESTONE, 1),
-                empty,
-                empty,
+                EMPTY,
+                EMPTY,
                 stack(ITEM_COBBLESTONE, 1),
                 stack(ITEM_COBBLESTONE, 1),
-                empty,
+                EMPTY,
                 stack(ITEM_COBBLESTONE, 1),
                 stack(ITEM_COBBLESTONE, 1),
                 stack(ITEM_COBBLESTONE, 1),
@@ -296,12 +305,12 @@ fn all_twelve_architectural_recipes_craft_expected_outputs() {
                 stack(ITEM_OAK_PLANKS, 1),
                 stack(ITEM_OAK_PLANKS, 1),
                 stack(ITEM_OAK_PLANKS, 1),
-                empty,
-                empty,
-                empty,
-                empty,
-                empty,
-                empty,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
             ],
             stack(ITEM_OAK_SLAB, 6),
             CraftingSize::Workbench,
@@ -311,12 +320,12 @@ fn all_twelve_architectural_recipes_craft_expected_outputs() {
                 stack(ITEM_COBBLESTONE, 1),
                 stack(ITEM_COBBLESTONE, 1),
                 stack(ITEM_COBBLESTONE, 1),
-                empty,
-                empty,
-                empty,
-                empty,
-                empty,
-                empty,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
             ],
             stack(ITEM_COBBLESTONE_SLAB, 6),
             CraftingSize::Workbench,
@@ -329,9 +338,9 @@ fn all_twelve_architectural_recipes_craft_expected_outputs() {
                 stack(ITEM_OAK_PLANKS, 1),
                 stack(ITEM_STICK, 1),
                 stack(ITEM_OAK_PLANKS, 1),
-                empty,
-                empty,
-                empty,
+                EMPTY,
+                EMPTY,
+                EMPTY,
             ],
             stack(ITEM_OAK_FENCE, 3),
             CraftingSize::Workbench,
@@ -344,9 +353,9 @@ fn all_twelve_architectural_recipes_craft_expected_outputs() {
                 stack(ITEM_STICK, 1),
                 stack(ITEM_OAK_PLANKS, 1),
                 stack(ITEM_STICK, 1),
-                empty,
-                empty,
-                empty,
+                EMPTY,
+                EMPTY,
+                EMPTY,
             ],
             stack(ITEM_OAK_FENCE_GATE, 1),
             CraftingSize::Workbench,
@@ -359,9 +368,9 @@ fn all_twelve_architectural_recipes_craft_expected_outputs() {
                 stack(ITEM_OAK_PLANKS, 1),
                 stack(ITEM_OAK_PLANKS, 1),
                 stack(ITEM_OAK_PLANKS, 1),
-                empty,
-                empty,
-                empty,
+                EMPTY,
+                EMPTY,
+                EMPTY,
             ],
             stack(ITEM_OAK_TRAPDOOR, 2),
             CraftingSize::Workbench,
@@ -369,13 +378,13 @@ fn all_twelve_architectural_recipes_craft_expected_outputs() {
         (
             [
                 stack(ITEM_STICK, 1),
-                empty,
+                EMPTY,
                 stack(ITEM_STICK, 1),
                 stack(ITEM_STICK, 1),
                 stack(ITEM_STICK, 1),
                 stack(ITEM_STICK, 1),
                 stack(ITEM_STICK, 1),
-                empty,
+                EMPTY,
                 stack(ITEM_STICK, 1),
             ],
             stack(ITEM_LADDER, 3),
@@ -389,9 +398,9 @@ fn all_twelve_architectural_recipes_craft_expected_outputs() {
                 stack(ITEM_COBBLESTONE, 1),
                 stack(ITEM_COBBLESTONE, 1),
                 stack(ITEM_COBBLESTONE, 1),
-                empty,
-                empty,
-                empty,
+                EMPTY,
+                EMPTY,
+                EMPTY,
             ],
             stack(ITEM_COBBLESTONE_WALL, 6),
             CraftingSize::Workbench,
@@ -404,9 +413,9 @@ fn all_twelve_architectural_recipes_craft_expected_outputs() {
                 stack(ITEM_GLASS, 1),
                 stack(ITEM_GLASS, 1),
                 stack(ITEM_GLASS, 1),
-                empty,
-                empty,
-                empty,
+                EMPTY,
+                EMPTY,
+                EMPTY,
             ],
             stack(ITEM_GLASS_PANE, 16),
             CraftingSize::Workbench,
@@ -419,9 +428,9 @@ fn all_twelve_architectural_recipes_craft_expected_outputs() {
                 stack(ITEM_IRON_INGOT, 1),
                 stack(ITEM_IRON_INGOT, 1),
                 stack(ITEM_IRON_INGOT, 1),
-                empty,
-                empty,
-                empty,
+                EMPTY,
+                EMPTY,
+                EMPTY,
             ],
             stack(ITEM_IRON_BARS, 16),
             CraftingSize::Workbench,
@@ -430,13 +439,13 @@ fn all_twelve_architectural_recipes_craft_expected_outputs() {
             [
                 stack(ITEM_WHITE_WOOL, 1),
                 stack(ITEM_WHITE_WOOL, 1),
-                empty,
-                empty,
-                empty,
-                empty,
-                empty,
-                empty,
-                empty,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
             ],
             stack(ITEM_WHITE_CARPET, 3),
             CraftingSize::Personal,
@@ -446,7 +455,7 @@ fn all_twelve_architectural_recipes_craft_expected_outputs() {
     for (seq, (grid, expected, size)) in cases.iter().enumerate() {
         let mut inv = InventoryRecord::empty();
         inv.crafting_size = *size;
-        inv.crafting = *grid;
+        inv.crafting = grid.clone();
         ctx.preload_inventory(actor, inv);
         let target = match size {
             CraftingSize::Workbench => MenuTarget::Workbench,
@@ -897,11 +906,12 @@ fn glass_pane_drops_nothing_and_iron_bars_require_pickaxe() {
     );
 
     set_block(&mut ctx, bars_pos, domain::blocks::IRON_BARS);
-    let mut inv = *ctx.read().inventory(actor).unwrap();
+    let mut inv = ctx.read().inventory(actor).unwrap().clone();
     inv.slots[0] = ItemStack {
         item: ITEM_IRON_PICKAXE,
         count: 1,
         durability: domain::durability_max(ITEM_IRON_PICKAXE).unwrap(),
+        components: None,
     };
     ctx.preload_inventory(actor, inv);
     let bars_pick = resolve_mine(actor, &bars_ctrl, &ctx.read())
@@ -1031,7 +1041,7 @@ fn stepping_off_ladder_in_one_tick_resets_fall_distance_without_damage() {
             respawn_present: false,
             respawn_position: [0.0; 3],
             respawn_dimension: 0,
-            armor: [ItemStack::default(); 4],
+            armor: std::array::from_fn(|_| ItemStack::default()),
         }),
     )
     .unwrap();
@@ -1077,6 +1087,7 @@ fn stepping_off_ladder_in_one_tick_resets_fall_distance_without_damage() {
             respawn: None,
             workbench: None,
         },
+        item_cooldowns: Default::default(),
     }))
     .unwrap();
     player_motion::run(

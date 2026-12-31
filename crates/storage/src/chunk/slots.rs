@@ -54,9 +54,7 @@ pub(super) fn decode_biome_section(reader: &mut ByteReader<'_>) -> Result<BiomeS
 pub(super) fn append_drop_slot(dst: &mut ByteWriter, drop: &DropSlot) {
     dst.u32(drop.generation);
     dst.u8(u8::from(drop.active));
-    dst.u16(drop.stack.item);
-    dst.u8(drop.stack.count);
-    dst.u16(drop.stack.durability);
+    append_stack_writer(dst, &drop.stack);
     dst.u32(drop.block_index);
     dst.u32(drop.age_ticks);
     dst.u8(drop.pickup_delay_ticks);
@@ -66,10 +64,8 @@ pub(super) fn append_furnace_slot(dst: &mut ByteWriter, furnace: &FurnaceSlot) {
     dst.u32(furnace.generation);
     dst.u8(u8::from(furnace.active));
     dst.u32(furnace.block_index);
-    for stack in [furnace.input, furnace.fuel, furnace.output] {
-        dst.u16(stack.item);
-        dst.u8(stack.count);
-        dst.u16(stack.durability);
+    for stack in [&furnace.input, &furnace.fuel, &furnace.output] {
+        append_stack_writer(dst, stack);
     }
     dst.u8(furnace.progress_ticks);
     dst.u16(furnace.burn_ticks);
@@ -81,9 +77,7 @@ pub(super) fn append_chest_slot(dst: &mut ByteWriter, chest: &ChestSlot) {
     dst.u8(u8::from(chest.active));
     dst.u32(chest.block_index);
     for stack in &chest.items {
-        dst.u16(stack.item);
-        dst.u8(stack.count);
-        dst.u16(stack.durability);
+        append_stack_writer(dst, stack);
     }
 }
 
@@ -97,9 +91,7 @@ pub(super) fn decode_drop_slot(reader: &mut ByteReader<'_>) -> Result<DropSlot, 
         return Err(format!("invalid drop active flag {active}"));
     }
     drop.active = active == 1;
-    drop.stack.item = reader.u16()?;
-    drop.stack.count = reader.u8()?;
-    drop.stack.durability = reader.u16()?;
+    drop.stack = decode_stack(reader)?;
     drop.block_index = reader.u32()?;
     drop.age_ticks = reader.u32()?;
     drop.pickup_delay_ticks = reader.u8()?;
@@ -138,9 +130,7 @@ pub(super) fn decode_furnace_slot(reader: &mut ByteReader<'_>) -> Result<Furnace
     furnace.active = active == 1;
     furnace.block_index = reader.u32()?;
     for stack in [&mut furnace.input, &mut furnace.fuel, &mut furnace.output] {
-        stack.item = reader.u16()?;
-        stack.count = reader.u8()?;
-        stack.durability = reader.u16()?;
+        *stack = decode_stack(reader)?;
     }
     furnace.progress_ticks = reader.u8()?;
     furnace.burn_ticks = reader.u16()?;
@@ -163,9 +153,7 @@ pub(super) fn decode_chest_slot(reader: &mut ByteReader<'_>) -> Result<ChestSlot
     chest.active = active == 1;
     chest.block_index = reader.u32()?;
     for stack in &mut chest.items {
-        stack.item = reader.u16()?;
-        stack.count = reader.u8()?;
-        stack.durability = reader.u16()?;
+        *stack = decode_stack(reader)?;
     }
     if !chest.is_valid() {
         return Err("chest slot is not a valid fixed slot".to_owned());

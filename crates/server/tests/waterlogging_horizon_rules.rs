@@ -106,9 +106,15 @@ fn make_chunk(cells: &[(BlockPos, u16)]) -> Chunk {
     Chunk {
         sections,
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        furnaces: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        chests: std::iter::repeat_with(|| Default::default())
+            .take(16)
+            .collect(),
     }
 }
 
@@ -123,6 +129,7 @@ fn stack(item: u16, count: u8) -> ItemStack {
         item,
         count,
         durability: 0,
+        components: None,
     }
 }
 
@@ -179,7 +186,7 @@ fn spawn_player(
                 respawn_present: false,
                 respawn_position: [0.0; 3],
                 respawn_dimension: 0,
-                armor: [ItemStack::default(); 4],
+                armor: std::array::from_fn(|_| ItemStack::default()),
             }),
         )
         .unwrap(),
@@ -209,6 +216,7 @@ fn spawn_player(
             respawn: None,
             workbench: None,
         },
+        item_cooldowns: Default::default(),
     }))
     .unwrap();
     let mut inv = InventoryRecord::empty();
@@ -218,6 +226,7 @@ fn spawn_player(
             item: held_item,
             count,
             durability: domain::durability_max(held_item).unwrap_or(0),
+            components: None,
         };
     }
     ctx.preload_inventory(actor, inv);
@@ -695,7 +704,7 @@ fn bucket_place_and_collect_waterlog_drain_fallback_and_preserve_chest() {
         look_chest,
         ITEM_CHEST,
     );
-    let mut chest_items = [ItemStack::default(); 27];
+    let mut chest_items = std::array::from_fn(|_| ItemStack::default());
     chest_items[0] = stack(ITEM_COAL, 12);
     {
         let mut ctx = TickContext::restage(&mut cs, TickBudget::full());
@@ -709,7 +718,7 @@ fn bucket_place_and_collect_waterlog_drain_fallback_and_preserve_chest() {
         ctx.stage(RuleEffect::Container {
             before: rec.clone(),
             after: ContainerRecord {
-                slots: ContainerSlots::Chest(chest_items),
+                slots: ContainerSlots::Chest(chest_items.clone()),
                 ..rec
             },
         })
@@ -730,7 +739,7 @@ fn bucket_place_and_collect_waterlog_drain_fallback_and_preserve_chest() {
             .container_at(DIM, target, ContainerKind::Chest)
             .unwrap()
             .slots,
-        ContainerSlots::Chest(chest_items)
+        ContainerSlots::Chest(chest_items.clone())
     );
     submit_and_tick(&mut cs, csess, 2, Command::CollectWater(look_chest));
     let dry_chest = cs.settled_read().unwrap().block(DIM, target).unwrap();
@@ -741,7 +750,7 @@ fn bucket_place_and_collect_waterlog_drain_fallback_and_preserve_chest() {
             .container_at(DIM, target, ContainerKind::Chest)
             .unwrap()
             .slots,
-        ContainerSlots::Chest(chest_items)
+        ContainerSlots::Chest(chest_items.clone())
     );
 }
 
@@ -815,7 +824,7 @@ fn breaking_and_decay_waterlogged_blocks_restore_water_source() {
         .read()
         .container_at(DIM, chest_pos, ContainerKind::Chest)
         .unwrap();
-    let mut items = [ItemStack::default(); 27];
+    let mut items = std::array::from_fn(|_| ItemStack::default());
     items[0] = stack(ITEM_COAL, 4);
     ctx.stage(RuleEffect::Container {
         before: rec.clone(),
@@ -996,7 +1005,7 @@ fn state_preservation_across_recomputes_chest_pairing_and_trapdoor_toggle() {
     assert_eq!(a_state.chest_type(), Some(ChestType::Single));
     assert!(a_state.is_waterlogged());
 
-    let mut a_items = [ItemStack::default(); 27];
+    let mut a_items = std::array::from_fn(|_| ItemStack::default());
     a_items[0] = stack(ITEM_COAL, 7);
     let a_rec = cctx
         .read()
@@ -1005,7 +1014,7 @@ fn state_preservation_across_recomputes_chest_pairing_and_trapdoor_toggle() {
     cctx.stage(RuleEffect::Container {
         before: a_rec.clone(),
         after: ContainerRecord {
-            slots: ContainerSlots::Chest(a_items),
+            slots: ContainerSlots::Chest(a_items.clone()),
             ..a_rec
         },
     })
@@ -1039,7 +1048,7 @@ fn state_preservation_across_recomputes_chest_pairing_and_trapdoor_toggle() {
             .container_at(DIM, chest_a, ContainerKind::Chest)
             .unwrap()
             .slots,
-        ContainerSlots::Chest(a_items)
+        ContainerSlots::Chest(a_items.clone())
     );
 
     let sneak_look = look_at([11.5, 65.62, 8.5], [8.9375, 64.4, 8.5]);

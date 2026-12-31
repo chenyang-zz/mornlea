@@ -134,9 +134,9 @@ mod tests {
                     24
                 ],
                 biomes: storage::uniform_biome_sections(0),
-                drops: vec![Default::default(); 32],
-                furnaces: vec![Default::default(); 32],
-                chests: vec![Default::default(); 16],
+                drops: std::iter::repeat_with(Default::default).take(32).collect(),
+                furnaces: std::iter::repeat_with(Default::default).take(32).collect(),
+                chests: std::iter::repeat_with(Default::default).take(16).collect(),
             },
         )
         .unwrap()
@@ -256,7 +256,7 @@ mod tests {
     fn source_snapshot_fixed_slot_capture_retains_equal_revision_values() {
         let mut state = authority();
         let r = ready(0, 7, 5);
-        let slots = r.drop_slots().try_into().unwrap();
+        let slots = std::array::from_fn(|i| r.drop_slots()[i].clone());
         state.residents.ready.insert(key(0), r);
         state
             .residents
@@ -408,7 +408,8 @@ mod tests {
             let mut state = authority();
             let mut r = ready(0, 7, u64::MAX);
             if slots_dirty {
-                let mut drops = DropState::new(key(0), r.drop_slots().try_into().unwrap());
+                let mut drops =
+                    DropState::new(key(0), std::array::from_fn(|i| r.drop_slots()[i].clone()));
                 drops.dirty = true;
                 state.residents.drops.insert(key(0), drops);
             } else {

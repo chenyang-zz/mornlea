@@ -105,7 +105,7 @@ fn player_actor(session: SessionKey, position: [f32; 3], health: f32) -> ActorRe
             respawn_present: false,
             respawn_position: [0.0; 3],
             respawn_dimension: 0,
-            armor: [ItemStack::default(); ARMOR_SLOTS],
+            armor: [ItemStack::EMPTY; ARMOR_SLOTS],
         }),
     )
     .expect("player")
@@ -114,21 +114,25 @@ fn player_actor(session: SessionKey, position: [f32; 3], health: f32) -> ActorRe
 fn full_iron_armor() -> [ItemStack; ARMOR_SLOTS] {
     [
         ItemStack {
+            components: None,
             item: ITEM_IRON_HELMET,
             count: 1,
             durability: 165,
         },
         ItemStack {
+            components: None,
             item: ITEM_IRON_CHESTPLATE,
             count: 1,
             durability: 240,
         },
         ItemStack {
+            components: None,
             item: ITEM_IRON_LEGGINGS,
             count: 1,
             durability: 225,
         },
         ItemStack {
+            components: None,
             item: ITEM_IRON_BOOTS,
             count: 1,
             durability: 195,

@@ -279,6 +279,7 @@ pub enum InventoryUiView {
     Chest(domain::ChestState),
     Closed(domain::ContainerRef),
     Rejected(domain::CommandRejection),
+    Cooldown(domain::ItemCooldown),
 }
 
 /// Confirmed environment scalars paired with the dimension they describe.

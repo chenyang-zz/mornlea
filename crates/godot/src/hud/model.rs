@@ -16,7 +16,7 @@ pub(crate) struct Survival {
 
 const LABEL_BYTES: usize = 32;
 
-#[derive(Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Label {
     bytes: [u8; LABEL_BYTES],
     len: usize,
@@ -33,6 +33,21 @@ impl Label {
         Some(Self { bytes, len })
     }
 
+    pub(crate) fn from_truncated(value: &str) -> Option<Self> {
+        if value.is_empty() || value.chars().any(char::is_control) {
+            return None;
+        }
+        let mut end = value.len().min(LABEL_BYTES);
+        while end > 0 && !value.is_char_boundary(end) {
+            end -= 1;
+        }
+        (end > 0).then(|| {
+            let mut bytes = [0; LABEL_BYTES];
+            bytes[..end].copy_from_slice(&value.as_bytes()[..end]);
+            Self { bytes, len: end }
+        })
+    }
+
     pub(super) fn parse(value: GString) -> Option<Self> {
         Self::from_str(&value.to_string())
     }
@@ -42,7 +57,7 @@ impl Label {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Hotbar {
     pub selected: usize,
     pub selected_name: Option<Label>,
@@ -57,7 +72,7 @@ pub(crate) enum Indicator {
     Off,
 }
 
-#[derive(Default, Clone, Copy, PartialEq)]
+#[derive(Default, Clone, PartialEq)]
 pub(super) struct Extras {
     pub offhand: Option<ItemStack>,
     pub left_handed: bool,
@@ -74,7 +89,7 @@ pub(super) struct Extras {
     pub underwater: bool,
 }
 
-#[derive(Default, Clone, Copy, PartialEq)]
+#[derive(Default, Clone, PartialEq)]
 pub(super) struct Hud {
     pub survival: Option<Survival>,
     pub inventory: Option<Hotbar>,
@@ -240,9 +255,25 @@ pub(super) struct Effects {
     pub name_left: f32,
     pub pulse: Pulse,
     pub menu: SpectatorMenu,
+    pub cooldowns: domain::ItemCooldowns,
+    cooldown_partial_tick: f32,
 }
 
 impl Effects {
+    pub fn apply_cooldown(&mut self, cooldown: &domain::ItemCooldown) {
+        let _ = self
+            .cooldowns
+            .add(cooldown.group().clone(), cooldown.duration_ticks());
+        if self.cooldowns.is_empty() {
+            self.cooldown_partial_tick = 0.0;
+        }
+    }
+
+    pub fn cooldown_percent(&self, stack: &ItemStack) -> f32 {
+        self.cooldowns
+            .percent_for_stack(stack, self.cooldown_partial_tick)
+    }
+
     pub fn transition(&mut self, old: &Hud, new: &Hud) -> Option<BubblePop> {
         if new.context.mode != Mode::Spectator {
             self.menu = SpectatorMenu::default();
@@ -250,13 +281,14 @@ impl Effects {
             self.menu
                 .page_changed(old.context.spectator, new.context.spectator);
         }
-        let held = |v: &Hud| {
+        fn held(v: &Hud) -> &ItemStack {
             v.inventory
-                .map_or(ItemStack::EMPTY, |bar| bar.slots[bar.selected])
-        };
-        let name = |v: &Hud| v.inventory.and_then(|bar| bar.selected_name);
+                .as_ref()
+                .map_or(&ItemStack::EMPTY, |bar| &bar.slots[bar.selected])
+        }
+        let name = |v: &Hud| v.inventory.as_ref().and_then(|bar| bar.selected_name);
         if held(old).item() != held(new).item() || name(old) != name(new) {
-            self.name_left = if held(new) == ItemStack::EMPTY {
+            self.name_left = if *held(new) == ItemStack::EMPTY {
                 0.
             } else {
                 2.
@@ -265,14 +297,14 @@ impl Effects {
         if new.context.mode == Mode::Spectator {
             self.name_left = 0.;
         }
-        if let (Some(a), Some(b)) = (old.inventory, new.inventory) {
-            for (i, (&a, &b)) in a.slots.iter().zip(&b.slots).enumerate() {
+        if let (Some(a), Some(b)) = (&old.inventory, &new.inventory) {
+            for (i, (a, b)) in a.slots.iter().zip(&b.slots).enumerate() {
                 self.update_slot(i, a, b);
             }
             self.update_slot(
                 HOTBAR_SLOTS,
-                old.extras.offhand.unwrap_or(ItemStack::EMPTY),
-                new.extras.offhand.unwrap_or(ItemStack::EMPTY),
+                old.extras.offhand.as_ref().unwrap_or(&ItemStack::EMPTY),
+                new.extras.offhand.as_ref().unwrap_or(&ItemStack::EMPTY),
             );
         } else {
             self.pop.fill(0.);
@@ -292,8 +324,8 @@ impl Effects {
         )
     }
 
-    fn update_slot(&mut self, index: usize, old: ItemStack, new: ItemStack) {
-        if new == ItemStack::EMPTY {
+    fn update_slot(&mut self, index: usize, old: &ItemStack, new: &ItemStack) {
+        if *new == ItemStack::EMPTY {
             self.pop[index] = 0.;
         } else if new.count() > old.count() {
             self.pop[index] = 0.25;
@@ -306,6 +338,7 @@ impl Effects {
         self.name_left > 0.
             || self.pulse.active()
             || self.menu.active()
+            || !self.cooldowns.is_empty()
             || self.pop.iter().any(|t| *t > 0.)
     }
 
@@ -322,9 +355,22 @@ impl Effects {
         for timer in self.pop.iter_mut().chain([&mut self.name_left]) {
             *timer = (*timer - seconds).max(0.);
         }
+        let mut cooldown_changed = false;
+        if !self.cooldowns.is_empty() {
+            cooldown_changed = true;
+            self.cooldown_partial_tick += seconds * 20.0;
+            while self.cooldown_partial_tick >= 1.0 {
+                self.cooldown_partial_tick -= 1.0;
+                self.cooldowns.tick();
+                if self.cooldowns.is_empty() {
+                    self.cooldown_partial_tick = 0.0;
+                    break;
+                }
+            }
+        }
         let changed = self.pulse.tick(seconds);
         let menu = self.menu.tick(seconds);
-        pop || changed || menu || self.caption_alpha() != alpha
+        pop || changed || menu || cooldown_changed || self.caption_alpha() != alpha
     }
 }
 #[cfg(test)]
@@ -339,7 +385,7 @@ mod tests {
         };
         bar.slots[1] = ItemStack::try_new(1, 2, 0).unwrap();
         let initial = Hud {
-            inventory: Some(bar),
+            inventory: Some(bar.clone()),
             ..Hud::default()
         };
         let mut fx = Effects::default();
@@ -347,8 +393,8 @@ mod tests {
         assert!(!fx.active());
         bar.selected = 1;
         let selected = Hud {
-            inventory: Some(bar),
-            ..initial
+            inventory: Some(bar.clone()),
+            ..initial.clone()
         };
         let _ = fx.transition(&initial, &selected);
         assert_eq!(fx.pop, [0.; 10]);
@@ -375,10 +421,10 @@ mod tests {
         let mut bar = Hotbar {
             selected: 0,
             selected_name: None,
-            slots: [stone; 9],
+            slots: std::array::from_fn(|_| stone.clone()),
         };
         let old = Hud {
-            inventory: Some(bar),
+            inventory: Some(bar.clone()),
             ..Hud::default()
         };
         let mut fx = Effects::default();
@@ -387,8 +433,8 @@ mod tests {
         assert_eq!(fx.caption_alpha(), 128. / 255.);
         bar.selected = 1;
         let same = Hud {
-            inventory: Some(bar),
-            ..old
+            inventory: Some(bar.clone()),
+            ..old.clone()
         };
         fx.transition(&old, &same);
         assert_eq!(fx.caption_alpha(), 128. / 255.);
@@ -416,5 +462,24 @@ mod tests {
             assert_eq!(fx.name_left, 1.5);
             assert_eq!(fx.pop[0], 0.2);
         }
+    }
+
+    #[test]
+    fn label_truncates_on_utf8_boundary_and_effects_tick_cooldowns() {
+        assert_eq!(Label::from_truncated(""), None);
+        assert_eq!(Label::from_truncated("a\nb"), None);
+        let truncated = Label::from_truncated(&"界".repeat(12)).unwrap();
+        assert_eq!(truncated.text().len(), 30);
+        let stack = ItemStack::try_new(1, 1, 0).unwrap();
+        let group = domain::CooldownGroup::try_item(1).unwrap();
+        let mut fx = Effects::default();
+        fx.apply_cooldown(&domain::ItemCooldown::try_new(group, 4).unwrap());
+        assert!(fx.active());
+        assert_eq!(fx.cooldown_percent(&stack), 1.0);
+        assert!(fx.tick(0.1));
+        assert!((fx.cooldown_percent(&stack) - 0.5).abs() < 1e-5);
+        assert!(fx.tick(0.1));
+        assert_eq!(fx.cooldown_percent(&stack), 0.0);
+        assert!(!fx.active());
     }
 }

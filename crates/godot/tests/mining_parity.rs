@@ -58,6 +58,7 @@ fn stack(item: u16, count: u8, durability: u16) -> ItemStack {
         item,
         count,
         durability,
+        components: None,
     }
 }
 fn obs(pos: BlockPos, block: u16) -> BlockObservation {
@@ -222,7 +223,7 @@ fn setup_server_player(
                 respawn_present: false,
                 respawn_position: [0.0; 3],
                 respawn_dimension: 0,
-                armor: [ItemStack::default(); 4],
+                armor: std::array::from_fn(|_| ItemStack::default()),
             }),
         )
         .unwrap(),
@@ -252,6 +253,7 @@ fn setup_server_player(
             respawn: None,
             workbench: None,
         },
+        item_cooldowns: Default::default(),
     }))
     .unwrap();
     ctx.preload_inventory(actor, inv);
@@ -266,9 +268,9 @@ fn setup_server_player(
 }
 fn server_mining_state(ctx: &TickContext<'_>, actor: ActorKey) -> MiningState {
     let view = ctx.read();
-    match view.mining(actor).map(|p| p.state) {
+    match view.mining(actor).map(|p| &p.state) {
         None => MiningState::Idle,
-        Some(MiningEntry::Cooldown { remaining }) => MiningState::Cooldown(remaining),
+        Some(MiningEntry::Cooldown { remaining }) => MiningState::Cooldown(*remaining),
         Some(MiningEntry::Active {
             target,
             progress,
@@ -276,9 +278,9 @@ fn server_mining_state(ctx: &TickContext<'_>, actor: ActorKey) -> MiningState {
             ..
         }) => MiningState::Active(
             domain::ActiveMining::try_new(domain::ActiveMiningParts {
-                target,
-                progress,
-                harvestable,
+                target: *target,
+                progress: *progress,
+                harvestable: *harvestable,
             })
             .unwrap(),
         ),
@@ -350,7 +352,7 @@ fn run_case(case: ParityCase) {
     let session = state.admit(admitted(seed), TransportKind::Memory).unwrap();
     let mut ctx = TickContext::restage_full(&mut state);
     let mut inv = InventoryRecord::empty();
-    inv.slots[0] = held;
+    inv.slots[0] = held.clone();
     let actor = setup_server_player(&mut ctx, session, pos, look, true, inv, &cells);
     let world = build_world(&cells, 1);
     let epoch = SessionEpoch::try_new(1).unwrap();
@@ -362,7 +364,7 @@ fn run_case(case: ParityCase) {
             &world,
         )
         .unwrap();
-    client.observe_inventory(&inv_state(0, held, false));
+    client.observe_inventory(&inv_state(0, held.clone(), false));
     let call = RuleCall {
         phase: RulePhase::MiningStep,
         actor: Some(actor),
@@ -426,7 +428,7 @@ fn run_case(case: ParityCase) {
             "release client",
         );
     }
-    let final_held = ctx.read().inventory(actor).unwrap().slots[0];
+    let final_held = ctx.read().inventory(actor).unwrap().slots[0].clone();
     if expected_wear > 0 && held.durability <= expected_wear {
         assert_eq!(final_held.durability, 0);
         assert_ne!(final_held.item, held.item);
@@ -596,7 +598,7 @@ fn parity_airborne_capped_water_slot_switch_and_suppression() {
         pos,
         LookAngles::try_new(yaw, 0.0).unwrap(),
         false,
-        inv,
+        inv.clone(),
         &cells,
     );
     let world = build_world(&cells, 1);
@@ -629,7 +631,7 @@ fn parity_airborne_capped_water_slot_switch_and_suppression() {
         server_mining_state(&ctx, actor),
         "combined airborne + capped water",
     );
-    let mut switched = inv;
+    let mut switched = inv.clone();
     switched.selected = HotbarSlot::new(1).unwrap();
     ctx.preload_inventory(actor, switched);
     client.select_slot(HotbarSlot::new(1).unwrap(), ITEM_STONE_PICKAXE);
@@ -680,9 +682,10 @@ fn parity_airborne_capped_water_slot_switch_and_suppression() {
     .unwrap();
     for (seq, bow_item) in [(4, ITEM_BOW), (5, ITEM_BROKEN_BOW)] {
         let mut bow_inv = InventoryRecord::empty();
-        bow_inv.slots[0] = stack(bow_item, 1, if bow_item == ITEM_BOW { 100 } else { 0 });
+        let bow_stack = stack(bow_item, 1, if bow_item == ITEM_BOW { 100 } else { 0 });
+        bow_inv.slots[0] = bow_stack.clone();
         ctx.preload_inventory(actor, bow_inv);
-        client.observe_inventory(&inv_state(0, bow_inv.slots[0], bow_item == ITEM_BOW));
+        client.observe_inventory(&inv_state(0, bow_stack, bow_item == ITEM_BOW));
         server_mining::run(&mut ctx, call).unwrap();
         client.begin_frame();
         client.admit_through(seq).unwrap();

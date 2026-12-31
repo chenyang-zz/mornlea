@@ -437,7 +437,7 @@ fn foreign_companion_overlay_and_missing_inventory_refuse_complete_capture() {
         let old = current(&state).clone();
         let mut residents = state.residents();
         if foreign {
-            let inventory = residents.inventories[&ActorKey::Companion(id(1))];
+            let inventory = residents.inventories[&ActorKey::Companion(id(1))].clone();
             residents
                 .inventories
                 .insert(ActorKey::Companion(id(2)), inventory);
@@ -733,9 +733,15 @@ mod actual_disk {
                 })
                 .collect(),
             biomes: storage::uniform_biome_sections(0),
-            drops: vec![Default::default(); 32],
-            furnaces: vec![Default::default(); 32],
-            chests: vec![Default::default(); 16],
+            drops: std::iter::repeat_with(|| Default::default())
+                .take(32)
+                .collect(),
+            furnaces: std::iter::repeat_with(|| Default::default())
+                .take(32)
+                .collect(),
+            chests: std::iter::repeat_with(|| Default::default())
+                .take(16)
+                .collect(),
         };
         let completion = disk.write(
             SaveTicket::try_from_raw(1).unwrap(),

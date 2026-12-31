@@ -82,9 +82,9 @@ fn source_trample_context(a: &mut AuthorityState) -> TickContext<'_> {
             Chunk {
                 sections,
                 biomes: storage::uniform_biome_sections(0),
-                drops: vec![Default::default(); 32],
-                furnaces: vec![Default::default(); 32],
-                chests: vec![Default::default(); 16],
+                drops: std::iter::repeat_with(Default::default).take(32).collect(),
+                furnaces: std::iter::repeat_with(Default::default).take(32).collect(),
+                chests: std::iter::repeat_with(Default::default).take(16).collect(),
             },
         )
         .unwrap(),
@@ -156,17 +156,19 @@ fn source_trample_captured_cells_use_fresh_transactions() {
             pos: ChunkPos::new(0, 0),
         })
         .iter()
-        .map(|d| d.stack)
+        .map(|d| d.stack.clone())
         .collect::<Vec<_>>();
     assert_eq!(
         drops,
         vec![
             ItemStack {
+                components: None,
                 item: 35,
                 count: 1,
                 durability: 0
             },
             ItemStack {
+                components: None,
                 item: 34,
                 count: 1,
                 durability: 0

@@ -192,6 +192,7 @@ pub enum InventoryTopic {
     Chest,
     Closed,
     Rejected,
+    Cooldown,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]

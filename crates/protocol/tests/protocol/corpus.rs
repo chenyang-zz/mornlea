@@ -956,7 +956,7 @@ fn inventory_stack_fields(stack: protocol::ItemStack) -> serde_json::Value {
 fn inventory_stack_array(stacks: &[protocol::ItemStack]) -> Vec<serde_json::Value> {
     stacks
         .iter()
-        .map(|stack| inventory_stack_fields(*stack))
+        .map(|stack| inventory_stack_fields(stack.clone()))
         .collect()
 }
 
@@ -1035,7 +1035,7 @@ fn inventory_state_fields(state: &protocol::InventoryState) -> serde_json::Value
         "hotbar": inventory_stack_array(&state.hotbar),
         "backpack": inventory_stack_array(&state.backpack),
         "armor": inventory_stack_array(&state.armor),
-        "carried": inventory_stack_fields(state.carried)
+        "carried": inventory_stack_fields(state.carried.clone())
     })
 }
 
@@ -1043,16 +1043,16 @@ fn crafting_state_fields(state: &protocol::CraftingState) -> serde_json::Value {
     serde_json::json!({
         "size": state.size,
         "slots": inventory_stack_array(&state.slots),
-        "output": inventory_stack_fields(state.output)
+        "output": inventory_stack_fields(state.output.clone())
     })
 }
 
 fn furnace_state_fields(state: &protocol::FurnaceState) -> serde_json::Value {
     serde_json::json!({
         "furnace": client_container_fields(&state.furnace),
-        "input": inventory_stack_fields(state.input),
-        "fuel": inventory_stack_fields(state.fuel),
-        "output": inventory_stack_fields(state.output),
+        "input": inventory_stack_fields(state.input.clone()),
+        "fuel": inventory_stack_fields(state.fuel.clone()),
+        "output": inventory_stack_fields(state.output.clone()),
         "progress_ticks": state.progress_ticks,
         "burn_ticks": state.burn_ticks,
         "burn_total": state.burn_total
@@ -1604,6 +1604,7 @@ fn item_drop_record_request(entry: &serde_json::Value, case: &FrozenCase) -> pro
             .unwrap_or_else(|_| panic!("case {} drop stack count exceeds u8", case.id)),
         durability: u16::try_from(nested_int_field(stack, "durability", case))
             .unwrap_or_else(|_| panic!("case {} drop stack durability exceeds u16", case.id)),
+        components: None,
     }
 }
 

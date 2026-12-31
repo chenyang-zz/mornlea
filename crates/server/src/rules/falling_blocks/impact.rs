@@ -89,10 +89,10 @@ fn hurt_actor(
         let mut damaged_session = None;
         match (&target, &mut actor.body) {
             (ActorKey::Player(session), ActorBody::Player(body)) => {
-                let Some(current) = view.inventory(target).copied() else {
+                let Some(current) = view.inventory(target).cloned() else {
                     return Ok(());
                 };
-                let mut updated = current;
+                let mut updated = current.clone();
                 let points = inventory::armor_points(&current.armor);
                 let effective = inventory::settle_damage(
                     DamageCause::FallingBlock,
@@ -111,7 +111,7 @@ fn hurt_actor(
                     inventory::armor_points(&updated.armor),
                 )?;
                 body.health = new_health;
-                body.armor = updated.armor;
+                body.armor = updated.armor.clone();
                 parts.push(RuleEffect::Actor(actor));
                 if updated != current {
                     dirty_session = Some(*session);

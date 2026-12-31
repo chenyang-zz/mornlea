@@ -449,7 +449,7 @@ fn player_body(position: [f32; 3]) -> PlayerSave {
         respawn_present: false,
         respawn_position: [0.0, 0.0, 0.0],
         respawn_dimension: 0,
-        armor: [ItemStack::default(); 4],
+        armor: std::array::from_fn(|_| ItemStack::default()),
     }
 }
 
@@ -553,11 +553,13 @@ fn place_and_till_skip_dry_fluid_and_reach_farmland_and_support() {
         item: ITEM_STONE_HOE,
         count: 1,
         durability: 2,
+        components: None,
     };
     inventory.slots[1] = ItemStack {
         item: ITEM_DIRT,
         count: 1,
         durability: 0,
+        components: None,
     };
     context.preload_inventory(actor, inventory);
     for (pos, block) in [

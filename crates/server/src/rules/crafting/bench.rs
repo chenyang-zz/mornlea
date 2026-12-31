@@ -35,9 +35,13 @@ pub(crate) fn admit_bench_open(
     if record.dimension != Dimension::OVERWORLD {
         return Ok(CommandDisposition::Refused(RejectReason::InvalidInput));
     }
-    let before = *ctx.read().inventory(actor).ok_or(ServerError::Internal {
-        invariant: "bench admission owner",
-    })?;
+    let before = ctx
+        .read()
+        .inventory(actor)
+        .ok_or(ServerError::Internal {
+            invariant: "bench admission owner",
+        })?
+        .clone();
     let hit = {
         let view = ctx.read();
         let environment = view.environment().ok_or(ServerError::Internal {
@@ -78,7 +82,7 @@ pub(crate) fn admit_bench_open(
     {
         return Ok(CommandDisposition::Refused(RejectReason::InvalidInput));
     }
-    let mut after = before;
+    let mut after = before.clone();
     after.crafting_size = CraftingSize::Workbench;
     let mut runtime =
         crate::rules::player_survival::merged_runtime(&ctx.read(), &record).map_err(|_| {
@@ -187,11 +191,11 @@ pub(super) fn close_bench(
     let failure = ServerError::Internal {
         invariant: "automatic workbench repack",
     };
-    let before = ctx.read().inventory(actor).copied().ok_or(failure)?;
+    let before = ctx.read().inventory(actor).cloned().ok_or(failure)?;
     if before.crafting_size != CraftingSize::Workbench {
         return Err(failure);
     }
-    let (after, drops) = crate::rules::menu::clear_inventory_on_close(before, true);
+    let (after, drops) = crate::rules::menu::clear_inventory_on_close(before.clone(), true);
     let drop_batches = if let ActorKey::Player(session) = actor
         && !drops.is_empty()
     {

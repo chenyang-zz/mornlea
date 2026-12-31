@@ -155,7 +155,7 @@ impl IControl for MornleaHud {
     }
 
     fn draw(&mut self) {
-        let layout = paint::Layout::new(self.base().get_size(), self.view.extras);
+        let layout = paint::Layout::new(self.base().get_size(), &self.view.extras);
         if let (Some(art), Some(layout)) = (&self.art, layout) {
             art.draw(
                 &mut self.to_gd().upcast(),
@@ -229,7 +229,8 @@ impl IControl for MornleaHud {
                     if Input::singleton().get_mouse_mode() == MouseMode::VISIBLE
                         && !self.view.extras.hide_hud =>
                 {
-                    let Some(layout) = paint::Layout::new(self.base().get_size(), self.view.extras)
+                    let Some(layout) =
+                        paint::Layout::new(self.base().get_size(), &self.view.extras)
                     else {
                         return;
                     };
@@ -313,7 +314,7 @@ impl MornleaHud {
         let pop = {
             let mut guard = this.bind_mut();
             let hud = &mut *guard;
-            let Some(next) = hud.view.updated(&patch) else {
+            let Some(next) = hud.view.clone().updated(&patch) else {
                 return false;
             };
             let inventory_touched = patch.contains_key("inventory");
@@ -332,13 +333,19 @@ impl MornleaHud {
         let pop = {
             let mut guard = this.bind_mut();
             let hud = &mut *guard;
-            let Some(next) = apply_live_patch(hud.view, inventory, survival, extras) else {
+            let inventory_touched = inventory.is_some();
+            let Some(next) = apply_live_patch(hud.view.clone(), inventory, survival, extras) else {
                 return false;
             };
-            hud.commit_view(next, inventory.is_some())
+            hud.commit_view(next, inventory_touched)
         };
         Self::emit_bubble_pop(this, pop);
         true
+    }
+
+    pub(crate) fn apply_cooldown_typed(&mut self, cooldown: &domain::ItemCooldown) {
+        self.effects.apply_cooldown(cooldown);
+        self.refresh();
     }
 
     pub(crate) fn refresh_atlas(&mut self) {
@@ -370,12 +377,13 @@ impl MornleaHud {
     ) -> Option<paint::meters::BubblePop> {
         if next.context.mode != self.view.context.mode || next.inventory.is_none() {
             self.selection = Selection::default();
-        } else if let Some(bar) = next.inventory
+        } else if let Some(bar) = &next.inventory
             && inventory_touched
         {
             let changed = self
                 .view
                 .inventory
+                .as_ref()
                 .is_some_and(|old| old.selected != bar.selected);
             self.selection.confirm(bar.selected, changed);
         }
@@ -418,7 +426,7 @@ impl MornleaHud {
             }
             return;
         }
-        let Some(bar) = self.view.inventory else {
+        let Some(bar) = &self.view.inventory else {
             return;
         };
         let now = Time::singleton().get_ticks_msec();

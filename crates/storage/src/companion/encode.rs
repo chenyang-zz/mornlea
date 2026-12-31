@@ -187,7 +187,7 @@ fn companion_payload_length(
     for (position, &record_index) in plan.record_indices.iter().enumerate() {
         let body = &save.records[record_index];
         let lifecycle = &save.lifecycles[plan.lifecycle_indices[position]];
-        let mut record_length = RECORD_LENGTH
+        let mut record_length = companion_body_encoded_len(body)?
             .checked_add(1)
             .and_then(|value| value.checked_add(8))
             .ok_or_else(|| corrupt("companion payload length", "overflow"))?;
@@ -357,15 +357,9 @@ fn append_body_slice(writer: &mut SliceWriter<'_>, body: &CompanionBody) {
     writer.f32(body.pitch);
     writer.u8(body.inventory.hotbar.selected);
     for stack in &body.inventory.hotbar.slots {
-        append_stack_slice(writer, stack);
+        write_stack_slice(writer, stack);
     }
     for stack in &body.inventory.backpack {
-        append_stack_slice(writer, stack);
+        write_stack_slice(writer, stack);
     }
-}
-
-fn append_stack_slice(writer: &mut SliceWriter<'_>, stack: &ItemStack) {
-    writer.u16(stack.item);
-    writer.u8(stack.count);
-    writer.u16(stack.durability);
 }

@@ -74,7 +74,7 @@ pub(crate) fn draw_container_screen(
     for entry in &layout.slots {
         draw_slot_box(canvas, entry.x, entry.y, entry.role);
         let stack = match drag_preview
-            .and_then(|preview| preview.slot(entry.slot).map(|_| preview.carried))
+            .and_then(|preview| preview.slot(entry.slot).map(|_| preview.carried.clone()))
         {
             Some(preview_stack) => {
                 canvas.draw_rect(
@@ -85,7 +85,7 @@ pub(crate) fn draw_container_screen(
             }
             None => state.stack_for(layout.kind, entry.role),
         };
-        draw_item_icon(canvas, sheet, stack, entry.x + 1.0, entry.y + 1.0);
+        draw_item_icon(canvas, sheet, &stack, entry.x + 1.0, entry.y + 1.0);
         if hovered_slot == Some(entry.slot) {
             canvas.draw_rect(
                 rect(entry.x + 1.0, entry.y + 1.0, SLOT_INNER, SLOT_INNER),
@@ -111,7 +111,7 @@ pub(crate) fn draw_container_screen(
             .draw_set_transform_ex(Vector2::new(left, top))
             .scale(Vector2::splat(layout.scale))
             .done();
-        draw_item_icon(canvas, sheet, carried, 0.0, 0.0);
+        draw_item_icon(canvas, sheet, &carried, 0.0, 0.0);
         canvas.draw_set_transform(Vector2::ZERO);
         if let Some(font) = font
             && carried_count > 1
@@ -133,7 +133,9 @@ pub(crate) fn draw_container_screen(
     {
         let stack = state.stack_for(layout.kind, entry.role);
         if stack != ItemStack::EMPTY {
-            let name = item_name(stack.item());
+            let name = stack
+                .custom_name()
+                .unwrap_or_else(|| item_name(stack.item()));
             if !name.is_empty() {
                 draw_tooltip(canvas, font, name, cursor, viewport, layout.scale);
             }
@@ -242,11 +244,11 @@ fn draw_flame_gauge(canvas: &mut Gd<Control>, area: GuiRect, ratio: f32) {
 fn draw_item_icon(
     canvas: &mut Gd<Control>,
     sheet: &Gd<Texture2D>,
-    stack: ItemStack,
+    stack: &ItemStack,
     x: f32,
     y: f32,
 ) {
-    if stack == ItemStack::EMPTY {
+    if *stack == ItemStack::EMPTY {
         return;
     }
     let tile = usize::from(stack.item());

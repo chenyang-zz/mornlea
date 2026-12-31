@@ -168,7 +168,12 @@ impl TryFrom<ServerPacket> for Event {
                         DomainItemDrop::try_new(ItemDropParts {
                             id: drop.id,
                             block_index: drop.block_index,
-                            stack: checked_stack(drop.item, drop.count, drop.durability)?,
+                            stack: checked_stack_with_components(
+                                drop.item,
+                                drop.count,
+                                drop.durability,
+                                drop.components,
+                            )?,
                         })
                         .map_err(wire_error)?,
                     );
@@ -487,6 +492,7 @@ impl TryFrom<ServerPacket> for Event {
             ServerPacket::PrimedTntSpawn(batch) => primed_tnt::primed_tnt_spawn_event(batch),
             ServerPacket::PrimedTntState(batch) => primed_tnt::primed_tnt_state_event(batch),
             ServerPacket::PrimedTntDespawn(batch) => primed_tnt::primed_tnt_despawn_event(batch),
+            ServerPacket::ItemCooldown(cooldown) => item_cooldown_event(cooldown),
         }
     }
 }

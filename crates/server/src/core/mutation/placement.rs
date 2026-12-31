@@ -72,11 +72,12 @@ fn resolve_place_inner(
 ) -> Result<ResolvedPlacement, PlacementResolveFailure> {
     use PlacementResolveFailure::{Refused, Trusted};
     let basis = actor_basis(view, actor).map_err(Trusted)?;
-    let inventory = *view
+    let inventory = view
         .inventory(actor)
-        .ok_or(Trusted(RuleReject::StaleObservation))?;
+        .ok_or(Trusted(RuleReject::StaleObservation))?
+        .clone();
     let slot = usize::from(intent.slot().get());
-    let held = inventory.slots[slot];
+    let held = inventory.slots[slot].clone();
     if held.item == ITEM_FLINT_AND_STEEL {
         return flint_and_steel::resolve_flint_and_steel(
             actor, intent, view, basis, inventory, slot, held,
@@ -84,6 +85,9 @@ fn resolve_place_inner(
     }
     let placement = item_placement(held.item).ok_or(Refused(RejectReason::InvalidBlock))?;
     let after = consume_hotbar_one(&inventory, slot).ok_or(Refused(RejectReason::InvalidBlock))?;
+    if crate::rules::cooldowns::is_storage_stack_on_cooldown(view, actor, &held) {
+        return Err(Refused(RejectReason::InvalidInput));
+    }
     let look = intent.look();
     let direction = look_direction(look.yaw(), look.pitch());
     let hit = cast_interaction_ray(

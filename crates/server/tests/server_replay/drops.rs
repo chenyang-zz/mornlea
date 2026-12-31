@@ -24,6 +24,7 @@ fn stack(item: u16, count: u8) -> ItemStack {
         item,
         count,
         durability: 0,
+        components: None,
     }
 }
 fn chunk() -> Chunk {
@@ -39,9 +40,15 @@ fn chunk() -> Chunk {
             24
         ],
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        furnaces: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        chests: std::iter::repeat_with(|| Default::default())
+            .take(16)
+            .collect(),
     }
 }
 fn world() -> WorldState {
@@ -140,7 +147,7 @@ fn player(session: SessionKey, position: [f32; 3], lifecycle: ActorLifecycle) ->
             respawn_present: false,
             respawn_position: [0.0; 3],
             respawn_dimension: 0,
-            armor: [ItemStack::default(); 4],
+            armor: std::array::from_fn(|_| ItemStack::default()),
         }),
     )
     .unwrap()
@@ -301,7 +308,7 @@ fn session_order_partial_remainder_and_repack_veto() {
     veto.slots.fill(stack(1, 64));
     veto.slots[0] = stack(1, 63);
     veto.crafting[0] = stack(1, 1);
-    initial.inventories[0] = (ActorKey::Player(first), veto);
+    initial.inventories[0] = (ActorKey::Player(first), veto.clone());
     let mut authority = AuthorityState::try_new(limits(), 0).unwrap();
     let mut ctx = context(&mut authority, &initial);
     assert_eq!(provider::advance(&mut ctx, &[key()]).unwrap().applied, 1);
@@ -325,7 +332,7 @@ fn full_pack_and_exhausted_revision_preserve_items() {
     let mut initial = seeded(0, 3, &[(session, [0.5; 3])]);
     let mut full = InventoryRecord::empty();
     full.slots.fill(stack(1, 64));
-    initial.inventories[0].1 = full;
+    initial.inventories[0].1 = full.clone();
     let mut authority = AuthorityState::try_new(limits(), 0).unwrap();
     let mut ctx = context(&mut authority, &initial);
     let report = provider::advance(&mut ctx, &[key()]).unwrap();
@@ -574,24 +581,26 @@ fn pickup_preserves_tool_durability_and_unrelated_inventory() {
         item: 10,
         count: 1,
         durability: 42,
+        components: None,
     };
-    initial.chunks[0].3.drops[0].stack = tool;
-    initial.drops[0].stack = tool;
+    initial.chunks[0].3.drops[0].stack = tool.clone();
+    initial.drops[0].stack = tool.clone();
     let mut inventory = InventoryRecord::empty();
     inventory.armor[0] = ItemStack {
         item: 58,
         count: 1,
         durability: 7,
+        components: None,
     };
     inventory.crafting[0] = stack(2, 1);
-    initial.inventories[0].1 = inventory;
+    initial.inventories[0].1 = inventory.clone();
     let mut authority = AuthorityState::try_new(limits(), 0).unwrap();
     let mut ctx = context(&mut authority, &initial);
     provider::advance(&mut ctx, &[key()]).unwrap();
     let after = ctx
         .read()
         .inventory(ActorKey::Player(player))
-        .copied()
+        .cloned()
         .unwrap();
     assert_eq!(after.slots[0], tool);
     assert_eq!(after.armor, inventory.armor);
@@ -612,8 +621,8 @@ fn four_phase_pack_credit_prefers_hotbar_then_backpack() {
         let mut initial = seeded(0, 1, &[(player, [0.5; 3])]);
         let mut inventory = InventoryRecord::empty();
         inventory.slots.fill(stack(2, 64));
-        inventory.slots[target] = initial_stack;
-        initial.inventories[0].1 = inventory;
+        inventory.slots[target] = initial_stack.clone();
+        initial.inventories[0].1 = inventory.clone();
         let mut authority = AuthorityState::try_new(limits(), 0).unwrap();
         let mut ctx = context(&mut authority, &initial);
         assert_eq!(provider::advance(&mut ctx, &[key()]).unwrap().applied, 1);
@@ -678,7 +687,7 @@ fn selected_drop_reads_current_slot_and_preserves_remainder_and_delay_order() {
     inventory.selected = domain::HotbarSlot::new(3).unwrap();
     inventory.slots[3] = stack(1, 2);
     let mut authority = AuthorityState::try_new(limits(), 0).unwrap();
-    let mut ctx = drop_context(&mut authority, session, inventory);
+    let mut ctx = drop_context(&mut authority, session, inventory.clone());
     let command = drop_command(session, 1, domain::Command::DropSelectedItem);
     assert_eq!(
         provider::settle_command(&mut ctx, &command)
@@ -724,10 +733,11 @@ fn durable_selected_drop_preserves_item_identity() {
         item: 10,
         count: 1,
         durability: 17,
+        components: None,
     };
-    inventory.slots[0] = tool;
+    inventory.slots[0] = tool.clone();
     let mut authority = AuthorityState::try_new(limits(), 0).unwrap();
-    let mut ctx = drop_context(&mut authority, session, inventory);
+    let mut ctx = drop_context(&mut authority, session, inventory.clone());
     provider::run(
         &mut ctx,
         RuleCall {
@@ -775,7 +785,7 @@ fn panel_views_remove_whole_authoritative_stack_with_dynamic_grid_bounds() {
             _ => {}
         }
         let mut authority = AuthorityState::try_new(limits(), 0).unwrap();
-        let mut ctx = drop_context(&mut authority, session, inventory);
+        let mut ctx = drop_context(&mut authority, session, inventory.clone());
         let before = ctx.snapshot_state(world());
         let command = drop_command(session, 1, panel(target, slot));
         let result = match command.command() {
@@ -824,7 +834,7 @@ fn drop_refusals_preserve_inventory_slots_and_durable_revision() {
         let mut inventory = InventoryRecord::empty();
         inventory.slots[0] = stack(1, 5);
         let mut authority = AuthorityState::try_new(limits(), 0).unwrap();
-        let mut ctx = drop_context(&mut authority, session, inventory);
+        let mut ctx = drop_context(&mut authority, session, inventory.clone());
         let expected = match case {
             0 => {
                 ctx.stage(RuleEffect::Actor(player(
@@ -891,7 +901,7 @@ fn panel_debit_needs_no_repack_capacity_and_full_slots_can_merge() {
     inventory.slots.fill(stack(1, 64));
     inventory.crafting[0] = stack(2, 64);
     let mut authority = AuthorityState::try_new(limits(), 0).unwrap();
-    let mut ctx = drop_context(&mut authority, session, inventory);
+    let mut ctx = drop_context(&mut authority, session, inventory.clone());
     let target = domain::BlockPos::new(0, 64, 0);
     let mut data = chunk();
     for (index, slot) in data.drops.iter_mut().enumerate() {
@@ -946,7 +956,7 @@ fn negative_feet_and_depths_use_authoritative_floor() {
     let mut inventory = InventoryRecord::empty();
     inventory.slots[0] = stack(1, 1);
     let mut authority = AuthorityState::try_new(limits(), 0).unwrap();
-    let mut ctx = drop_context(&mut authority, session, inventory);
+    let mut ctx = drop_context(&mut authority, session, inventory.clone());
     let mut actor = player(session, [-0.01, 64.9, -16.01], ActorLifecycle::Active);
     actor.dimension = Dimension::DEPTHS;
     if let ActorBody::Player(body) = &mut actor.body {
@@ -980,7 +990,7 @@ fn earlier_inventory_move_and_grid_shrink_change_drop_source() {
     inventory.crafting_size = CraftingSize::Workbench;
     inventory.crafting[8] = stack(2, 3);
     let mut authority = AuthorityState::try_new(limits(), 0).unwrap();
-    let mut ctx = drop_context(&mut authority, session, inventory);
+    let mut ctx = drop_context(&mut authority, session, inventory.clone());
     let queued_q = drop_command(session, 2, Command::DropSelectedItem);
     let queued_grid = drop_command(session, 3, panel(MenuTarget::Workbench, 9));
     server::rules::menu::admit_click(
@@ -1009,11 +1019,11 @@ fn earlier_inventory_move_and_grid_shrink_change_drop_source() {
         ))
     );
     assert_eq!(ctx.snapshot_state(world()), before);
-    let current = *ctx.read().inventory(actor).unwrap();
-    let mut shrunk = current;
+    let current = ctx.read().inventory(actor).unwrap().clone();
+    let mut shrunk = current.clone();
     shrunk.crafting_size = CraftingSize::Personal;
     ctx.stage(RuleEffect::Inventory(
-        server::contracts::InventoryPatch::try_new(actor, current, shrunk).unwrap(),
+        server::contracts::InventoryPatch::try_new(actor, current.clone(), shrunk).unwrap(),
     ))
     .unwrap();
     let before = ctx.snapshot_state(world());
@@ -1035,7 +1045,7 @@ fn invalid_drop_calls_and_extreme_feet_are_state_preserving() {
     let mut inventory = InventoryRecord::empty();
     inventory.slots[0] = stack(1, 1);
     let mut authority = AuthorityState::try_new(limits(), 0).unwrap();
-    let mut ctx = drop_context(&mut authority, session, inventory);
+    let mut ctx = drop_context(&mut authority, session, inventory.clone());
     let before = ctx.snapshot_state(world());
     assert_eq!(
         provider::settle_command(&mut ctx, &drop_command(session, 1, Command::EquipArmor)),
@@ -1381,7 +1391,9 @@ fn death_loot_full_pack_preserves_world_output() {
         .map(|slot| u32::from(slot.count))
         .sum::<u32>()
         + 3;
-    initial.inventories.push((ActorKey::Player(picker), full));
+    initial
+        .inventories
+        .push((ActorKey::Player(picker), full.clone()));
     let mut authority = AuthorityState::try_new(limits(), 0).unwrap();
     let mut ctx = context(&mut authority, &initial);
     let report = provider::advance(&mut ctx, &[key()]).unwrap();

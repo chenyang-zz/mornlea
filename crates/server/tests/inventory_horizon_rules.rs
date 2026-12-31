@@ -40,6 +40,7 @@ fn stack(item: u16, count: u8, durability: u16) -> ItemStack {
         item,
         count,
         durability,
+        components: None,
     }
 }
 
@@ -151,7 +152,7 @@ fn setup_player(
                 respawn_present: false,
                 respawn_position: [0.0; 3],
                 respawn_dimension: 0,
-                armor: [ItemStack::default(); 4],
+                armor: std::array::from_fn(|_| ItemStack::default()),
             }),
         )
         .unwrap(),
@@ -181,6 +182,7 @@ fn setup_player(
             respawn: None,
             workbench: None,
         },
+        item_cooldowns: Default::default(),
     }))
     .unwrap();
     ctx.preload_inventory(actor, inv);
@@ -375,7 +377,7 @@ fn furnace_combustion_decay_fuels_guards_and_codec_round_trip() {
         },
     );
     assert_eq!(
-        (furnace_parts(&gctx).3, furnace_parts(&gctx).0[0]),
+        (furnace_parts(&gctx).3, furnace_parts(&gctx).0[0].clone()),
         (0, stack(ITEM_STONE_SWORD, 1, 50))
     );
     click(
@@ -399,7 +401,10 @@ fn furnace_combustion_decay_fuels_guards_and_codec_round_trip() {
         },
     );
     assert_eq!(
-        (furnace_parts(&gctx).0[1], furnace_parts(&gctx).0[2]),
+        (
+            furnace_parts(&gctx).0[1].clone(),
+            furnace_parts(&gctx).0[2].clone()
+        ),
         (ItemStack::default(), ItemStack::default())
     );
 
@@ -595,7 +600,7 @@ fn menu_click_actions_drag_pickup_all_armor_break_and_close_overflow() {
         generation: 1,
         active: true,
         block_index: 0,
-        items: [ItemStack::default(); 27],
+        items: std::array::from_fn(|_| ItemStack::default()),
     };
     let actor = setup_player(&mut ctx, session, inv, None, Some(chunk));
 
@@ -611,8 +616,8 @@ fn menu_click_actions_drag_pickup_all_armor_break_and_close_overflow() {
     );
     assert_eq!(
         (
-            ctx.read().inventory(actor).unwrap().carried,
-            ctx.read().inventory(actor).unwrap().slots[0]
+            ctx.read().inventory(actor).unwrap().carried.clone(),
+            ctx.read().inventory(actor).unwrap().slots[0].clone()
         ),
         (s(ITEM_DIRT, 3), s(ITEM_DIRT, 2))
     );
@@ -659,7 +664,11 @@ fn menu_click_actions_drag_pickup_all_armor_break_and_close_overflow() {
     );
     let after = ctx.read().inventory(actor).unwrap();
     assert_eq!(
-        (after.slots[9], after.slots[10], after.carried),
+        (
+            after.slots[9].clone(),
+            after.slots[10].clone(),
+            after.carried.clone(),
+        ),
         (s(ITEM_DIRT, 1), s(ITEM_DIRT, 1), ItemStack::default())
     );
 
@@ -708,7 +717,7 @@ fn menu_click_actions_drag_pickup_all_armor_break_and_close_overflow() {
         stack(ITEM_IRON_HELMET, 1, 165)
     );
 
-    let mut worn = [ItemStack::default(); 4];
+    let mut worn = std::array::from_fn(|_| ItemStack::default());
     worn[0] = stack(ITEM_IRON_HELMET, 1, 1);
     let reduced = inventory::settle_damage(DamageCause::Melee, 5.0, 2, &mut worn);
     assert!((reduced - 4.92).abs() < 1e-5);
@@ -721,7 +730,7 @@ fn menu_click_actions_drag_pickup_all_armor_break_and_close_overflow() {
     })
     .unwrap();
     let mut full = InventoryRecord::empty();
-    full.slots = [s(ITEM_STONE, 64); 36];
+    full.slots = std::array::from_fn(|_| s(ITEM_STONE, 64));
     full.carried = s(ITEM_DIRT, 3);
     full.crafting[0] = s(ITEM_COBBLESTONE, 2);
     ctx.preload_inventory(actor, full);
@@ -736,7 +745,7 @@ fn menu_click_actions_drag_pickup_all_armor_break_and_close_overflow() {
     containers::settle_command(&mut ctx, &close).unwrap();
     let closed = ctx.read().inventory(actor).unwrap();
     assert_eq!(
-        (closed.carried, closed.crafting[0]),
+        (closed.carried.clone(), closed.crafting[0].clone()),
         (ItemStack::default(), ItemStack::default())
     );
     let key = ChunkKey {
@@ -819,10 +828,10 @@ fn close_container_refuses_cumulatively_when_overflow_exceeds_drop_capacity() {
         generation: 1,
         active: true,
         block_index: 0,
-        items: [ItemStack::default(); 27],
+        items: std::array::from_fn(|_| ItemStack::default()),
     };
     let mut full = InventoryRecord::empty();
-    full.slots = [s(ITEM_STONE, 64); 36];
+    full.slots = std::array::from_fn(|_| s(ITEM_STONE, 64));
     full.carried = s(ITEM_DIRT, 3);
     full.crafting[0] = s(ITEM_COBBLESTONE, 2);
     let actor = setup_player(&mut ctx, session, full, None, Some(chunk));
@@ -847,7 +856,7 @@ fn close_container_refuses_cumulatively_when_overflow_exceeds_drop_capacity() {
     );
     let after = ctx.read().inventory(actor).unwrap();
     assert_eq!(
-        (after.carried, after.crafting[0]),
+        (after.carried.clone(), after.crafting[0].clone()),
         (s(ITEM_DIRT, 3), s(ITEM_COBBLESTONE, 2))
     );
 }
@@ -858,7 +867,7 @@ fn automatic_workbench_close_retains_items_when_drops_full_then_closes_when_spac
     let session = admit(&mut auth, 12);
     let mut ctx = TickContext::harness(&mut auth, TickBudget::full());
     let mut full = InventoryRecord::empty();
-    full.slots = [s(ITEM_STONE, 64); 36];
+    full.slots = std::array::from_fn(|_| s(ITEM_STONE, 64));
     full.crafting_size = CraftingSize::Workbench;
     full.crafting[0] = s(ITEM_DIRT, 3);
     let actor = setup_player(

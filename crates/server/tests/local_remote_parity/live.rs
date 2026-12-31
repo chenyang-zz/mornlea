@@ -89,7 +89,7 @@ fn saved_player() -> PlayerSave {
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
-        armor: [ItemStack::default(); 4],
+        armor: std::array::from_fn(|_| ItemStack::default()),
     }
 }
 fn seed(root: &Root) {
@@ -288,11 +288,13 @@ fn saved_inventory() -> Inventory {
         item: 1,
         count: 17,
         durability: 0,
+        components: None,
     };
     inventory.backpack[26] = ItemStack {
         item: 10,
         count: 1,
         durability: 80,
+        components: None,
     };
     inventory
 }

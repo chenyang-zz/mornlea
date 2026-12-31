@@ -133,13 +133,7 @@ impl<'a> TickContext<'a> {
         self.dirty_chunks.remove(&key);
         self.drops.insert(
             key,
-            DropState::new(
-                key,
-                chunk
-                    .drop_slots()
-                    .try_into()
-                    .expect("Ready chunks own exactly 32 drop slots"),
-            ),
+            DropState::new(key, std::array::from_fn(|i| chunk.drop_slots()[i].clone())),
         );
         self.container_chunks.insert(key, chunk.container_state());
         self.register_restored_composters(key, chunk.pending_composters());

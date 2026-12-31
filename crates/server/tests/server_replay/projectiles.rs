@@ -161,7 +161,7 @@ fn player(session: SessionKey) -> ActorRecord {
             respawn_present: false,
             respawn_position: [0.0; 3],
             respawn_dimension: 0,
-            armor: [ItemStack::default(); 4],
+            armor: std::array::from_fn(|_| ItemStack::default()),
         }),
     )
     .expect("player")
@@ -288,6 +288,7 @@ fn passive_runtime(key: ActorKey) -> ActorRuntime {
         freeze_ticks: 0,
         eating: None,
         bow: None,
+        item_cooldowns: Default::default(),
         path: None,
         aux: {
             let mut aux = server::contracts::PassiveAux::fresh();
@@ -373,6 +374,7 @@ fn bow_runtime(actor: ActorKey, primary: bool, ticks: Option<u16>) -> ActorRunti
             respawn: None,
             workbench: None,
         },
+        item_cooldowns: Default::default(),
     }
 }
 
@@ -404,16 +406,19 @@ fn bow_scene(
         item: 62,
         count: 1,
         durability: 120,
+        components: None,
     };
     inventory.slots[1] = ItemStack {
         item: 63,
         count: 3,
         durability: 0,
+        components: None,
     };
     inventory.slots[10] = ItemStack {
         item: 63,
         count: 2,
         durability: 0,
+        components: None,
     };
     ctx.preload_inventory(actor, inventory);
     actor
@@ -792,7 +797,7 @@ fn bow_5_6_19_20_and_first_hold() {
         let actor = bow_scene(&mut ctx, session, false, Some(ticks));
         provider::run(&mut ctx, bow_call(actor)).expect("release");
         assert!(ctx.read().runtime(actor).expect("runtime").bow.is_none());
-        let inventory = ctx.read().inventory(actor).copied().expect("inventory");
+        let inventory = ctx.read().inventory(actor).cloned().expect("inventory");
         let records = ctx.snapshot_state(world()).projectiles;
         if let Some(expected_crit) = critical {
             assert_eq!(records.len(), 1, "draw {ticks}");
@@ -864,7 +869,7 @@ fn bow_defensive_spawn_refusal_keeps_debit() {
     }
     provider::run(&mut ctx, bow_call(actor)).expect("release");
     assert_eq!(ctx.snapshot_state(world()).projectiles.len(), 64);
-    let inventory = ctx.read().inventory(actor).copied().expect("inventory");
+    let inventory = ctx.read().inventory(actor).cloned().expect("inventory");
     assert_eq!(inventory.slots[1].count, 2);
     assert_eq!(inventory.slots[0].durability, 119);
     assert!(ctx.read().runtime(actor).expect("runtime").bow.is_none());
@@ -877,11 +882,11 @@ fn bow_last_and_zero_durability_break() {
         let session = admit_session(&mut authority);
         let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
         let actor = bow_scene(&mut ctx, session, false, Some(6));
-        let mut inventory = ctx.read().inventory(actor).copied().expect("inventory");
+        let mut inventory = ctx.read().inventory(actor).cloned().expect("inventory");
         inventory.slots[0].durability = durability;
         ctx.preload_inventory(actor, inventory);
         provider::run(&mut ctx, bow_call(actor)).expect("release");
-        let after = ctx.read().inventory(actor).copied().expect("inventory");
+        let after = ctx.read().inventory(actor).cloned().expect("inventory");
         assert_eq!(after.slots[0].item, 65, "durability {durability}");
         assert_eq!(after.slots[0].durability, 0, "durability {durability}");
         assert_eq!(after.slots[1].count, 2, "durability {durability}");
@@ -895,7 +900,7 @@ fn bow_no_ammo_and_release_interruptions() {
     let session = admit_session(&mut authority);
     let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
     let actor = bow_scene(&mut ctx, session, true, None);
-    let mut inventory = ctx.read().inventory(actor).copied().expect("inventory");
+    let mut inventory = ctx.read().inventory(actor).cloned().expect("inventory");
     inventory.slots[1] = ItemStack::default();
     inventory.slots[10] = ItemStack::default();
     ctx.preload_inventory(actor, inventory);
@@ -920,7 +925,7 @@ fn bow_no_ammo_and_release_interruptions() {
                 ctx.stage(RuleEffect::Runtime(runtime)).expect("view lost");
             }
             _ => {
-                let inventory = ctx.read().inventory(actor).copied().expect("inventory");
+                let inventory = ctx.read().inventory(actor).cloned().expect("inventory");
                 ctx.preload_inventory(
                     actor,
                     inventory.with_selected(HotbarSlot::new(1).expect("slot")),
@@ -930,7 +935,7 @@ fn bow_no_ammo_and_release_interruptions() {
         provider::run(&mut ctx, bow_call(actor)).expect("interrupted release");
         assert!(ctx.read().runtime(actor).expect("runtime").bow.is_none());
         assert!(ctx.snapshot_state(world()).projectiles.is_empty());
-        let after = ctx.read().inventory(actor).copied().expect("inventory");
+        let after = ctx.read().inventory(actor).cloned().expect("inventory");
         assert_eq!(after.slots[0].durability, 120);
         assert_eq!(after.slots[1].count, 3);
     }
@@ -1062,6 +1067,7 @@ fn player_armor_runtime_and_owner_events_settle_serially() {
         item: 58,
         count: 1,
         durability: 1,
+        components: None,
     };
     ctx.preload_inventory(target, inventory);
     let mut runtime = bow_runtime(target, false, Some(10));
@@ -1476,7 +1482,7 @@ fn invalid_intake_interrupts_actions_and_never_releases_bow() {
             }),
         })
         .unwrap();
-        let inventory = *ctx.read().inventory(actor).unwrap();
+        let inventory = ctx.read().inventory(actor).unwrap().clone();
         let before = ctx.read().actor(actor).unwrap().clone();
         let invalid = PlayerControl::new(PlayerControlParts {
             movement: Movement {
@@ -1545,7 +1551,7 @@ fn stale_and_tied_invalid_intake_preserve_winning_draw() {
         };
         ctx.stage(RuleEffect::Mining {
             actor,
-            progress: Some(mining),
+            progress: Some(mining.clone()),
         })
         .unwrap();
         player_input(&mut ctx, session, 2, control(true)).unwrap();
@@ -1583,7 +1589,7 @@ fn invalid_then_valid_release_does_not_resurrect_draw() {
     let session = admit_session(&mut authority);
     let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
     let actor = bow_scene(&mut ctx, session, true, Some(20));
-    let inventory = *ctx.read().inventory(actor).unwrap();
+    let inventory = ctx.read().inventory(actor).unwrap().clone();
     let invalid = PlayerControl::new(PlayerControlParts {
         movement: Movement {
             move_x: 2,

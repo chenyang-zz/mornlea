@@ -17,6 +17,7 @@ use crate::falling_block::{FallingBlockDespawn, FallingBlockSpawn, FallingBlockS
 use crate::forget_chunks::ForgetChunks;
 use crate::hostile::{HostileDespawn, HostileSpawn, HostileState};
 use crate::inventory_state::InventoryState;
+use crate::item_cooldown::ItemCooldown;
 use crate::item_drop::{ItemDropRemoves, ItemDropUpserts};
 use crate::keep_alive::{KeepAlive, KeepAliveReply};
 use crate::login::{
@@ -209,4 +210,5 @@ server_packets! {
     Play => PrimedTntSpawn,
     Play => PrimedTntState,
     Play => PrimedTntDespawn,
+    Play => ItemCooldown,
 }

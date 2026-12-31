@@ -128,6 +128,7 @@ impl SourceProjectionWork {
         events: &mut Vec<RoutedEvent>,
     ) {
         if self.speakers.is_empty() && state.trusted_observer_count() == 0 {
+            let _ = state.take_pending_cooldown_clears();
             self.restore(state);
             return;
         }
@@ -220,6 +221,7 @@ impl SourceProjectionWork {
         emit_passives(view_list, observers, &visibilities, &inputs, events);
         emit_drops(view_list, observers, &visibilities, drops, tick, events);
         state.emit_chat(entities, events);
+        state.emit_pending_cooldown_clears(events);
         state.emit_records(
             observers,
             inventories,

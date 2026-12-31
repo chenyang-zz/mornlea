@@ -95,11 +95,12 @@ fn options(dimension: Dimension, anchor: ChunkPos) -> DiskOptions {
     }
 }
 fn saved_player() -> PlayerSave {
-    let mut armor = [ItemStack::default(); 4];
+    let mut armor = std::array::from_fn(|_| ItemStack::default());
     armor[1] = ItemStack {
         item: 59,
         count: 1,
         durability: 100,
+        components: None,
     };
     PlayerSave {
         player_id: storage::PlayerId::from_bytes(player().bytes()),
@@ -119,6 +120,7 @@ fn saved_player() -> PlayerSave {
                 item: 1,
                 count: 7,
                 durability: 0,
+                components: None,
             };
             inv
         },
@@ -145,9 +147,15 @@ fn air() -> Chunk {
             24
         ],
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        furnaces: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        chests: std::iter::repeat_with(|| Default::default())
+            .take(16)
+            .collect(),
     }
 }
 struct StepClock(Instant);
@@ -681,7 +689,7 @@ fn height_player_save(position: [f32; 3]) -> PlayerSave {
     save.hunger = 20;
     save.saturation = 5.0;
     save.exhaustion = 0.0;
-    save.armor = [ItemStack::default(); 4];
+    save.armor = std::array::from_fn(|_| ItemStack::default());
     save.inventory = Inventory::default();
     save
 }
@@ -989,6 +997,7 @@ fn height_actor(
         combat: Default::default(),
         hurt_cooldown: 0,
         burn_cooldown: 20,
+        item_cooldowns: Default::default(),
         air_supply: 300,
         fall_distance: 0.0,
         exhaustion: 0.0,
@@ -1209,7 +1218,7 @@ fn recovery_observed(
     (
         view.actor(actor_key).unwrap().clone(),
         view.runtime(actor_key).unwrap().clone(),
-        *view.inventory(actor_key).unwrap(),
+        view.inventory(actor_key).unwrap().clone(),
     )
 }
 fn recovery_rich_preserved(
@@ -1557,6 +1566,7 @@ fn death_fixture_hostile(id: u64, position: [f32; 3]) -> (ActorRecord, ActorRunt
         hurt_cooldown: 0,
         burn_cooldown: 0,
         air_supply: 0,
+        item_cooldowns: Default::default(),
         fall_distance: 0.0,
         exhaustion: 0.0,
         saturation: 0.0,
@@ -1579,6 +1589,7 @@ fn death_fixture(producer: DeathProducer, bed: bool) -> (Fixture, AuthorityState
         item: 1,
         count: 7,
         durability: 0,
+        components: None,
     };
     assert!(!save.respawn_present);
     let current = key(Dimension::OVERWORLD, 0, 0);
@@ -2168,6 +2179,7 @@ fn trample_actual_fixture(
         item: 1,
         count: 7,
         durability: 0,
+        components: None,
     };
     assert!(!save.respawn_present);
     let current = key(Dimension::OVERWORLD, 0, 0);
@@ -2448,6 +2460,7 @@ fn snow_actual_fixture() -> (
         item: 1,
         count: 7,
         durability: 0,
+        components: None,
     };
     let current = key(Dimension::OVERWORLD, 0, 0);
     let mut chunk = height_floor(63);
@@ -2662,11 +2675,12 @@ fn snow_actual_lethal_landing_settles_original_cell() {
     assert_eq!(warm, (87, 87));
     let drops = death_ground(&state);
     assert_eq!(
-        drops.iter().map(|d| d.stack).collect::<Vec<_>>(),
+        drops.iter().map(|d| d.stack.clone()).collect::<Vec<_>>(),
         vec![ItemStack {
             item: 1,
             count: 7,
-            durability: 0
+            durability: 0,
+            components: None,
         }]
     );
     let waiting = state.advance_tick(TickBudget::full()).unwrap();
@@ -2740,7 +2754,7 @@ impl ActionCostFixture {
         save.armor = Default::default();
         save.respawn_present = false;
         save.inventory.hotbar.selected = 3;
-        save.inventory.hotbar.slots[3] = held;
+        save.inventory.hotbar.slots[3] = held.clone();
         let current = key(Dimension::OVERWORLD, 0, 0);
         let mut chunk = height_floor(63);
         death_chunk_cell(&mut chunk, BlockPos::new(8, 63, 6), 3);
@@ -2883,6 +2897,7 @@ fn action_costs_actual_late_till() {
                 item: 30,
                 count: 1,
                 durability: 1,
+                components: None,
             },
             0,
         );
@@ -2895,7 +2910,8 @@ fn action_costs_actual_late_till() {
             ItemStack {
                 item: 32,
                 count: 1,
-                durability: 0
+                durability: 0,
+                components: None,
             }
         );
         f.no_drops();
@@ -2924,6 +2940,7 @@ fn action_costs_actual_clear_only_mining() {
             item: 30,
             count: 1,
             durability: 2,
+            components: None,
         },
         85,
     );
@@ -2940,7 +2957,8 @@ fn action_costs_actual_clear_only_mining() {
             ItemStack {
                 item: 30,
                 count: 1,
-                durability: 2
+                durability: 2,
+                components: None,
             },
             "tick {tick}"
         );
@@ -2963,7 +2981,8 @@ fn action_costs_actual_clear_only_mining() {
         ItemStack {
             item: 30,
             count: 1,
-            durability: 1
+            durability: 1,
+            components: None,
         }
     );
     f.no_drops();
@@ -2987,6 +3006,7 @@ fn action_costs_actual_till_then_mining() {
             item: 30,
             count: 1,
             durability: 3,
+            components: None,
         },
         85,
     );
@@ -3008,7 +3028,8 @@ fn action_costs_actual_till_then_mining() {
             ItemStack {
                 item: 30,
                 count: 1,
-                durability: 3
+                durability: 3,
+                components: None,
             },
             "tick {tick}"
         );
@@ -3033,7 +3054,8 @@ fn action_costs_actual_till_then_mining() {
         ItemStack {
             item: 30,
             count: 1,
-            durability: 1
+            durability: 1,
+            components: None,
         }
     );
     f.no_drops();
@@ -3056,8 +3078,9 @@ fn action_costs_actual_refused_and_incomplete() {
         item: 1,
         count: 7,
         durability: 0,
+        components: None,
     };
-    let mut f = ActionCostFixture::new(0.5, 3.999, held, 2);
+    let mut f = ActionCostFixture::new(0.5, 3.999, held.clone(), 2);
     f.input(3, true);
     f.till();
     let p = f.tick();
@@ -3127,6 +3150,7 @@ fn passive_snow_actual_stage(aux: ActorAux) -> (Fixture, AuthorityState, Session
         hurt_cooldown: 0,
         burn_cooldown: 0,
         air_supply: 0,
+        item_cooldowns: Default::default(),
         fall_distance: 0.0,
         exhaustion: 0.0,
         saturation: 0.0,
@@ -3304,6 +3328,7 @@ fn passive_snow_actual_custom_stage(
         item: PASSIVE_SNOW_WHEAT,
         count: 7,
         durability: 0,
+        components: None,
     };
     let current = key(Dimension::OVERWORLD, 0, 0);
     let mut chunk = height_floor(63);
@@ -3366,6 +3391,7 @@ fn passive_snow_actual_custom_stage(
         hurt_cooldown: 0,
         burn_cooldown: 0,
         air_supply: 0,
+        item_cooldowns: Default::default(),
         fall_distance: 0.0,
         exhaustion: 0.0,
         saturation: 0.0,
@@ -3610,6 +3636,7 @@ fn configured_tick_tunables_survive_actual_ticks() {
             item: 30,
             count: 1,
             durability: 1,
+            components: None,
         },
         0,
     );
@@ -3673,6 +3700,7 @@ fn horizon_exhaustion_threshold_governs_till_action_cost() {
             item: 30,
             count: 1,
             durability: 1,
+            components: None,
         },
         0,
     );
@@ -3709,6 +3737,7 @@ fn configured_tick_tunables_default_control_keeps_source_defaults() {
             item: 30,
             count: 1,
             durability: 1,
+            components: None,
         },
         0,
     );
@@ -3740,6 +3769,7 @@ fn source_companion_body(id: CompanionId, position: [f32; 3]) -> CompanionBody {
         item: 1,
         count: 7,
         durability: 0,
+        components: None,
     };
     CompanionBody {
         id: storage::PlayerId::from_bytes(id.bytes()),
@@ -3849,6 +3879,7 @@ fn source_companion_active(
             item: 1,
             count: 7,
             durability: 0,
+            components: None,
         };
     }
     assert_eq!(inventory, &expected);
@@ -4067,6 +4098,7 @@ fn source_companion_registration_refuses_atomically() {
         item: u16::MAX,
         count: 1,
         durability: 0,
+        components: None,
     };
     assert_eq!(
         state.register_source_companion(id, anchor, Some(body)),

@@ -23,7 +23,7 @@ pub(super) fn canonical_player(
         respawn_present: false,
         respawn_position: [0.0, 0.0, 0.0],
         respawn_dimension: 0,
-        armor: [storage::ItemStack::default(); 4],
+        armor: [storage::ItemStack::EMPTY; 4],
     };
     storage::player_encoded_len(&save)
         .map_err(|_| ServerError::InvalidInput { field: "player" })?;

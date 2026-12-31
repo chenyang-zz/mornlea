@@ -54,6 +54,8 @@ pub(super) fn settle_death(
         .map_err(|_| ServerError::Internal {
             invariant: "player survival staging",
         })?;
+    let mut item_cooldowns = runtime.item_cooldowns.clone();
+    let cleared = item_cooldowns.clear();
     ctx.stage(RuleEffect::Runtime(ActorRuntime {
         locomotion: domain::LocomotionState::default(),
         combat: crate::core::contracts::CombatRuntime::default(),
@@ -67,11 +69,17 @@ pub(super) fn settle_death(
         freeze_ticks: 0,
         eating: None,
         bow: None,
+        item_cooldowns,
         ..runtime.clone()
     }))
     .map_err(|_| ServerError::Internal {
         invariant: "player survival staging",
     })?;
+    if !cleared.is_empty() {
+        if let ActorKey::Player(session) = record.key {
+            crate::rules::cooldowns::emit_cleared(ctx, session, cleared)?;
+        }
+    }
     Ok(PhaseReport {
         examined: 1,
         applied: 1,

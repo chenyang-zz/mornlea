@@ -207,7 +207,7 @@ fn assert_confirmed_order(entry: &OrderedRecord<ActorRecord>, revision: u64, ord
 fn drop_detail(entry: &OrderedRecord<ActorRecord>) -> Option<(u32, ItemStack)> {
     match entry.record().detail() {
         None => None,
-        Some(ActorDetail::Drop { block_index, stack }) => Some((*block_index, *stack)),
+        Some(ActorDetail::Drop { block_index, stack }) => Some((*block_index, stack.clone())),
         Some(other) => panic!("drop record carries a foreign detail tag: {other:?}"),
     }
 }

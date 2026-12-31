@@ -82,20 +82,23 @@ const COMPANION_ID: &str = "66666666-6666-4666-8666-666666666666";
 const NAMESPACE_ID: &str = "4d5e6f70-8192-4aa3-8b4f-3a4b5c6d7e8f";
 
 fn fixture_inventory() -> [ItemStack; 36] {
-    let mut inventory = [ItemStack {
+    let mut inventory = std::array::from_fn(|_| ItemStack {
         item: 0,
         count: 0,
         durability: 0,
-    }; 36];
+        components: None,
+    });
     inventory[0] = ItemStack {
         item: 1,
         count: 64,
         durability: 0,
+        components: None,
     };
     inventory[4] = ItemStack {
         item: 14,
         count: 1,
         durability: 0,
+        components: None,
     };
     inventory
 }

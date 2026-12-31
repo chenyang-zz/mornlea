@@ -18,6 +18,9 @@ pub(super) fn resolve_flint_and_steel(
     if held.count != 1 || held.durability == 0 {
         return Err(Refused(RejectReason::InvalidBlock));
     }
+    if crate::rules::cooldowns::is_storage_stack_on_cooldown(view, actor, &held) {
+        return Err(Refused(RejectReason::InvalidInput));
+    }
     let look = intent.look();
     let direction = look_direction(look.yaw(), look.pitch());
     let hit = cast_interaction_ray(
@@ -34,15 +37,14 @@ pub(super) fn resolve_flint_and_steel(
         return Err(Refused(RejectReason::Occupied));
     }
 
-    let mut after = inventory;
+    let mut after = inventory.clone();
     after.slots[slot] = if held.durability > 1 {
         ItemStack {
-            item: held.item,
-            count: 1,
             durability: held.durability - 1,
+            ..held.clone()
         }
     } else {
-        ItemStack::default()
+        ItemStack::EMPTY
     };
 
     let sneaking = view
@@ -56,7 +58,10 @@ pub(super) fn resolve_flint_and_steel(
             tick: view.tick(),
             read_basis: None,
             writes: vec![write],
-            inventory: Some(InventoryPatch::try_new(actor, inventory, after).map_err(Trusted)?),
+            inventory: Some(
+                InventoryPatch::try_new(actor, inventory.clone(), after.clone())
+                    .map_err(Trusted)?,
+            ),
             containers: Vec::new(),
             drops: None,
             mining: None,
@@ -82,7 +87,10 @@ pub(super) fn resolve_flint_and_steel(
             tick: view.tick(),
             read_basis: None,
             writes: vec![write],
-            inventory: Some(InventoryPatch::try_new(actor, inventory, after).map_err(Trusted)?),
+            inventory: Some(
+                InventoryPatch::try_new(actor, inventory.clone(), after.clone())
+                    .map_err(Trusted)?,
+            ),
             containers: Vec::new(),
             drops: None,
             mining: None,

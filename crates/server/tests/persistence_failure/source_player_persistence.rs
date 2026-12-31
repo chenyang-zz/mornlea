@@ -57,7 +57,7 @@ fn save(tag: u8) -> PlayerSave {
         respawn_present: false,
         respawn_position: [0.; 3],
         respawn_dimension: 0,
-        armor: [Default::default(); 4],
+        armor: std::array::from_fn(|_| Default::default()),
     }
 }
 fn prepare(s: &mut AuthorityState, tag: u8, name: &str, loaded: Option<PlayerSave>) -> SessionKey {
@@ -138,7 +138,7 @@ fn missing_confirmation_saves_source_fallback_without_pending_pose_capture() {
     assert_eq!(p.health, 0.0);
     assert_eq!((p.hunger, p.saturation, p.exhaustion), (20, 5.0, 0.0));
     assert_eq!(p.inventory, Inventory::default());
-    assert_eq!(p.armor, [Default::default(); 4]);
+    assert_eq!(p.armor, std::array::from_fn(|_| Default::default()));
 }
 #[test]
 fn eighteen_unconfirmed_aborts_leave_no_cache_or_save_residue() {
@@ -325,17 +325,19 @@ fn fixture_exit_inventory(s: &mut AuthorityState, k: SessionKey, full: bool) {
     });
     let inventory = residents.inventories.get_mut(&ActorKey::Player(k)).unwrap();
     if full {
-        inventory.slots = [storage::ItemStack {
+        inventory.slots = std::array::from_fn(|_| storage::ItemStack {
             item: 1,
             count: 64,
             durability: 0,
-        }; 36];
+            components: None,
+        });
     }
     for (index, cell) in inventory.crafting.iter_mut().enumerate() {
         *cell = storage::ItemStack {
             item: 1,
             count: index as u8 + 1,
             durability: 0,
+            components: None,
         };
     }
     s.commit_residents(residents);
@@ -353,7 +355,8 @@ fn disconnect_reclaims_every_grid_cell_before_force_capture_and_actor_release() 
         storage::ItemStack {
             item: 1,
             count: 45,
-            durability: 0
+            durability: 0,
+            components: None,
         }
     );
     assert!(s.residents().actors.is_empty());
@@ -468,11 +471,12 @@ mod physical {
         }
     }
     fn saved_player() -> PlayerSave {
-        let mut armor = [ItemStack::default(); 4];
+        let mut armor = std::array::from_fn(|_| ItemStack::default());
         armor[1] = ItemStack {
             item: 59,
             count: 1,
             durability: 100,
+            components: None,
         };
         PlayerSave {
             player_id: storage::PlayerId::from_bytes(player().bytes()),
@@ -492,6 +496,7 @@ mod physical {
                     item: 1,
                     count: 7,
                     durability: 0,
+                    components: None,
                 };
                 inv
             },
@@ -518,9 +523,15 @@ mod physical {
                 24
             ],
             biomes: storage::uniform_biome_sections(0),
-            drops: vec![Default::default(); 32],
-            furnaces: vec![Default::default(); 32],
-            chests: vec![Default::default(); 16],
+            drops: std::iter::repeat_with(|| Default::default())
+                .take(32)
+                .collect(),
+            furnaces: std::iter::repeat_with(|| Default::default())
+                .take(32)
+                .collect(),
+            chests: std::iter::repeat_with(|| Default::default())
+                .take(16)
+                .collect(),
         }
     }
     struct StepClock(Instant);
@@ -1120,9 +1131,15 @@ mod physical {
                 24
             ],
             biomes: storage::uniform_biome_sections(0),
-            drops: vec![Default::default(); 32],
-            furnaces: vec![Default::default(); 32],
-            chests: vec![Default::default(); 16],
+            drops: std::iter::repeat_with(|| Default::default())
+                .take(32)
+                .collect(),
+            furnaces: std::iter::repeat_with(|| Default::default())
+                .take(32)
+                .collect(),
+            chests: std::iter::repeat_with(|| Default::default())
+                .take(16)
+                .collect(),
         };
         for x in 0..16 {
             for z in 0..16 {
@@ -1185,6 +1202,7 @@ mod physical {
             item: 1,
             count: 8,
             durability: 0,
+            components: None,
         };
         save.inventory.hotbar.slots[3] = ItemStack::default();
         save.current.position = [8.5, 64.0, 8.5];
@@ -1332,6 +1350,7 @@ mod physical {
             item: 1,
             count: 8,
             durability: 0,
+            components: None,
         };
         save.inventory.hotbar.slots[3] = ItemStack::default();
         save.current.position = [8.5, 64.0, 8.5];

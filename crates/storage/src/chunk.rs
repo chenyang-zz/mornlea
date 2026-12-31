@@ -1,5 +1,6 @@
 use crate::bytes::{ByteReader, ByteWriter, SliceWriter};
 use crate::error::{StorageError, StorageResult, corrupt};
+use crate::items::codec::{append_stack_writer, decode_stack, stack_encoded_len};
 use crate::items::{ITEM_NONE, ItemStack};
 use crate::region::{ChunkKey, MAX_COMPRESSED_CHUNK};
 
@@ -96,7 +97,7 @@ pub fn uniform_biome_sections(biome: u8) -> Vec<BiomeSnapshot> {
     vec![BiomeSnapshot::Single(biome); SECTIONS_PER_CHUNK]
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct DropSlot {
     pub generation: u32,
     pub active: bool,
@@ -106,7 +107,7 @@ pub struct DropSlot {
     pub pickup_delay_ticks: u8,
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct FurnaceSlot {
     pub generation: u32,
     pub active: bool,
@@ -141,16 +142,27 @@ impl FurnaceSlot {
         self.input.is_valid()
             && self.fuel.is_valid()
             && (self.fuel.item == ITEM_NONE || domain::is_furnace_fuel(self.fuel.item))
-            && valid_furnace_output(self.output)
+            && valid_furnace_output(&self.output)
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ChestSlot {
     pub generation: u32,
     pub active: bool,
     pub block_index: u32,
     pub items: [ItemStack; CHEST_SLOTS],
+}
+
+impl Default for ChestSlot {
+    fn default() -> Self {
+        Self {
+            generation: 0,
+            active: false,
+            block_index: 0,
+            items: [ItemStack::EMPTY; CHEST_SLOTS],
+        }
+    }
 }
 
 impl ChestSlot {

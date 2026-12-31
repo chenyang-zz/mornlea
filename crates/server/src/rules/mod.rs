@@ -3,6 +3,7 @@
 pub mod combat;
 pub mod companions;
 pub mod containers;
+pub mod cooldowns;
 pub mod crafting;
 pub mod crops;
 pub mod drops;

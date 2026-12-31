@@ -73,7 +73,7 @@ impl ActorRecord {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InventoryRecord {
     pub slots: [ItemStack; 36],
     pub selected: HotbarSlot,
@@ -86,12 +86,12 @@ pub struct InventoryRecord {
 impl InventoryRecord {
     pub fn empty() -> Self {
         Self {
-            slots: [ItemStack::default(); 36],
+            slots: [ItemStack::EMPTY; 36],
             selected: HotbarSlot::new(0).expect("slot zero"),
-            armor: [ItemStack::default(); 4],
-            crafting: [ItemStack::default(); 9],
+            armor: [ItemStack::EMPTY; 4],
+            crafting: [ItemStack::EMPTY; 9],
             crafting_size: CraftingSize::Personal,
-            carried: ItemStack::default(),
+            carried: ItemStack::EMPTY,
         }
     }
 

@@ -35,6 +35,7 @@ fn stack(item: u16, count: u8) -> ItemStack {
         item,
         count,
         durability: 0,
+        components: None,
     }
 }
 
@@ -85,7 +86,7 @@ fn furnace_parts(record: &ContainerRecord) -> ([ItemStack; 3], u32, u32) {
             fuel,
             burn_total: _,
             progress,
-        } => (*slots, *fuel, *progress),
+        } => (slots.clone(), *fuel, *progress),
         ContainerSlots::Chest(_) => panic!("chest record in a furnace case"),
     }
 }
@@ -356,7 +357,7 @@ fn shape_and_interest_gates() {
     context.preload_container(ContainerRecord {
         reference: chest_ref(1),
         revision: 1,
-        slots: ContainerSlots::Chest([ItemStack::default(); 27]),
+        slots: ContainerSlots::Chest(std::array::from_fn(|_| ItemStack::default())),
     });
     assert!(provider::advance(&mut context, &[chest_ref(1), reference]).is_err());
     assert_eq!(

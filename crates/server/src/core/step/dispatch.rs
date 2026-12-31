@@ -62,6 +62,7 @@ pub(super) fn dispatch_rows(rows: DispatchRows<'_, '_, '_>) -> Result<(), Server
             actor,
             player_survival::run,
         )?;
+        crate::rules::cooldowns::tick_player(context, session)?;
         per_actor(context, RulePhase::Eating, actor, eating::run)?;
         per_actor(context, RulePhase::BowDraw, actor, projectiles::run)?;
         if context

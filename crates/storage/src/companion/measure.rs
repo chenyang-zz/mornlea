@@ -96,7 +96,7 @@ pub fn encoded_len_borrowed(
         validate_lifecycle(lifecycle)
             .map_err(|detail| corrupt("companion lifecycle", format!("{pos}: {detail}")))?;
 
-        let mut record_length = RECORD_LENGTH
+        let mut record_length = companion_body_encoded_len(body)?
             .checked_add(1)
             .and_then(|value| value.checked_add(8))
             .ok_or_else(|| corrupt("companion payload length", "overflow"))?;

@@ -19,11 +19,7 @@ pub(super) const fn shaped(
         width,
         height,
         cells,
-        output: ItemStack {
-            item,
-            count,
-            durability,
-        },
+        output: RecipeOutput::plain(item, count, durability),
         mirror,
     }
 }
@@ -450,18 +446,10 @@ pub(super) const RECIPES: [RecipePattern; TOTAL_RECIPES] = merge_recipes();
 pub(super) const SHAPELESS_RECIPES: [ShapelessRecipe; 2] = [
     ShapelessRecipe {
         ingredients: &[(ITEM_BONE_MEAL, 1), (ITEM_SAND, 4), (ITEM_GRAVEL, 4)],
-        output: ItemStack {
-            item: ITEM_WHITE_CONCRETE_POWDER,
-            count: 8,
-            durability: 0,
-        },
+        output: RecipeOutput::plain(ITEM_WHITE_CONCRETE_POWDER, 8, 0),
     },
     ShapelessRecipe {
         ingredients: &[(ITEM_IRON_INGOT, 1), (ITEM_FLINT, 1)],
-        output: ItemStack {
-            item: ITEM_FLINT_AND_STEEL,
-            count: 1,
-            durability: 64,
-        },
+        output: RecipeOutput::plain(ITEM_FLINT_AND_STEEL, 1, 64),
     },
 ];

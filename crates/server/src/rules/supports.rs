@@ -43,11 +43,7 @@ fn offset(pos: BlockPos, dx: i32, dy: i32, dz: i32) -> Option<BlockPos> {
 }
 
 fn single_stack(item: u16) -> Vec<ItemStack> {
-    vec![ItemStack {
-        item,
-        count: 1,
-        durability: 0,
-    }]
+    vec![ItemStack::plain(item, 1, 0)]
 }
 
 fn torch_drop_item(block: u16) -> Option<u16> {

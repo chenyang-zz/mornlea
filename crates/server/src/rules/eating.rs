@@ -52,7 +52,7 @@ fn settle_actor(
     let basis = if held && !runtime.reset && !suspended {
         match (view.actor(actor), view.inventory(actor)) {
             (Some(record), Some(inventory)) if record.lifecycle == ActorLifecycle::Active => {
-                Some((record.clone(), *inventory))
+                Some((record.clone(), inventory.clone()))
             }
             _ => None,
         }
@@ -63,7 +63,10 @@ fn settle_actor(
         return stage_progress(ctx, runtime, None);
     };
     let slot = inventory.selected;
-    let stack = inventory.slots[usize::from(slot.get())];
+    let stack = inventory.slots[usize::from(slot.get())].clone();
+    if crate::rules::cooldowns::is_storage_stack_on_cooldown(&view, actor, &stack) {
+        return stage_progress(ctx, runtime, None);
+    }
     let Some(props) = food_properties(stack.item) else {
         return stage_progress(ctx, runtime, None);
     };
@@ -163,11 +166,11 @@ fn settle_completion(
     if stack.item == ITEM_NONE || stack.count == 0 {
         return stage_progress(ctx, runtime, None);
     }
-    let mut after = inventory;
-    let mut consumed = stack;
+    let mut after = inventory.clone();
+    let mut consumed = stack.clone();
     consumed.count -= 1;
     if consumed.count == 0 {
-        consumed = ItemStack::default();
+        consumed = ItemStack::EMPTY;
     }
     after.slots[index] = consumed;
     let mut food = FoodData {
@@ -211,6 +214,7 @@ fn settle_completion(
     };
     runtime.saturation = food.saturation;
     runtime.eating = None;
+    let started = crate::rules::cooldowns::apply_stack_cooldown_to_runtime(&mut runtime, &stack)?;
     let patch = InventoryPatch::try_new(record.key, inventory, after).map_err(|_| STAGE)?;
     ctx.stage(RuleEffect::Compound(vec![
         RuleEffect::Inventory(patch),
@@ -218,6 +222,9 @@ fn settle_completion(
         RuleEffect::Runtime(runtime),
     ]))
     .map_err(|_| STAGE)?;
+    if let Some((group, duration_ticks)) = started {
+        crate::rules::cooldowns::emit_cooldown(ctx, session, group, duration_ticks)?;
+    }
     ctx.record_inventory_publication_dirty(session);
     Ok(step_report(true))
 }

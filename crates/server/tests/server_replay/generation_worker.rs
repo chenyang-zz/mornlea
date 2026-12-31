@@ -66,9 +66,24 @@ fn dense_hash(prepared: PreparedChunk, expected: ChunkKey, generation: u64) -> (
 }
 fn hash_chunk(chunk: &Chunk) -> String {
     assert_eq!(chunk.sections.len(), 24);
-    assert_eq!(chunk.drops, vec![Default::default(); 32]);
-    assert_eq!(chunk.furnaces, vec![Default::default(); 32]);
-    assert_eq!(chunk.chests, vec![Default::default(); 16]);
+    assert_eq!(
+        chunk.drops,
+        std::iter::repeat_with(Default::default)
+            .take(32)
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        chunk.furnaces,
+        std::iter::repeat_with(Default::default)
+            .take(32)
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        chunk.chests,
+        std::iter::repeat_with(Default::default)
+            .take(16)
+            .collect::<Vec<_>>()
+    );
     let mut digest = Sha256::new();
     for section in &chunk.sections {
         let checked = checked_section(section).unwrap();

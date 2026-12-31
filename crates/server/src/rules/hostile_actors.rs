@@ -233,6 +233,7 @@ impl HostileEntry {
                 bow: None,
                 path: None,
                 drag: None,
+                item_cooldowns: domain::ItemCooldowns::default(),
                 aux: ActorAux::Hostile(self.aux),
             });
         runtime.key = self.key;

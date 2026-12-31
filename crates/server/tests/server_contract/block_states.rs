@@ -75,7 +75,7 @@ fn player_actor(
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
-        armor: [ItemStack::default(); 4],
+        armor: std::array::from_fn(|_| ItemStack::default()),
     };
     ActorRecord::try_new(
         ActorKey::Player(session),
@@ -145,9 +145,15 @@ fn flat_chunk(blocks: &[(BlockPos, u16)]) -> storage::Chunk {
     storage::Chunk {
         sections,
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        furnaces: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        chests: std::iter::repeat_with(|| Default::default())
+            .take(16)
+            .collect(),
     }
 }
 
@@ -200,6 +206,7 @@ fn stack(item: u16, count: u8) -> ItemStack {
         item,
         count,
         durability: 0,
+        components: None,
     }
 }
 
@@ -298,6 +305,7 @@ fn mine_from(
             item: tool,
             count: 1,
             durability: domain::durability_max(tool).unwrap_or(0),
+            components: None,
         };
     }
     ctx.preload_inventory(actor, inv);
@@ -653,12 +661,12 @@ fn chest_facing_pairing_sneak_pairing_unpairing_and_mining() {
         .read()
         .container_at(Dimension::OVERWORLD, chest_a, ContainerKind::Chest)
         .expect("chest A container");
-    let mut a_items = [ItemStack::default(); 27];
+    let mut a_items = std::array::from_fn(|_| ItemStack::default());
     a_items[0] = stack(ITEM_COAL, 5);
     ctx.stage(RuleEffect::Container {
         before: a_before.clone(),
         after: ContainerRecord {
-            slots: ContainerSlots::Chest(a_items),
+            slots: ContainerSlots::Chest(a_items.clone()),
             ..a_before
         },
     })
@@ -684,13 +692,13 @@ fn chest_facing_pairing_sneak_pairing_unpairing_and_mining() {
         .read()
         .container_at(Dimension::OVERWORLD, chest_a, ContainerKind::Chest)
         .expect("chest A slot survives pairing");
-    assert_eq!(a_after_pair.slots, ContainerSlots::Chest(a_items));
+    assert_eq!(a_after_pair.slots, ContainerSlots::Chest(a_items.clone()));
 
     let b_before = ctx
         .read()
         .container_at(Dimension::OVERWORLD, chest_b, ContainerKind::Chest)
         .expect("chest B container");
-    let mut b_items = [ItemStack::default(); 27];
+    let mut b_items = std::array::from_fn(|_| ItemStack::default());
     b_items[0] = stack(ITEM_RAW_IRON, 3);
     ctx.stage(RuleEffect::Container {
         before: b_before.clone(),
@@ -711,7 +719,7 @@ fn chest_facing_pairing_sneak_pairing_unpairing_and_mining() {
             .container_at(Dimension::OVERWORLD, chest_a, ContainerKind::Chest)
             .expect("chest A slot survives unpairing")
             .slots,
-        ContainerSlots::Chest(a_items)
+        ContainerSlots::Chest(a_items.clone())
     );
     let dropped_items: Vec<u16> = ctx.read().drops(key).iter().map(|d| d.stack.item).collect();
     assert!(dropped_items.contains(&ITEM_CHEST));
@@ -748,7 +756,7 @@ fn chest_facing_pairing_sneak_pairing_unpairing_and_mining() {
             .container_at(Dimension::OVERWORLD, chest_a, ContainerKind::Chest)
             .expect("chest A slot survives sneak pairing")
             .slots,
-        ContainerSlots::Chest(a_items)
+        ContainerSlots::Chest(a_items.clone())
     );
 }
 

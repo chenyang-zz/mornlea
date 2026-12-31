@@ -48,6 +48,7 @@ fn coal(count: u8) -> ItemStack {
         item: 5,
         count,
         durability: 0,
+        components: None,
     }
 }
 
@@ -56,6 +57,7 @@ fn chestplate(durability: u16) -> ItemStack {
         item: domain::items::ITEM_IRON_CHESTPLATE,
         count: 1,
         durability,
+        components: None,
     }
 }
 
@@ -69,7 +71,7 @@ fn customized_inventory() -> Inventory {
 }
 
 fn customized_save(player: PlayerId) -> (PlayerSave, PlayerSave) {
-    let mut armor = [ItemStack::default(); 4];
+    let mut armor = std::array::from_fn(|_| ItemStack::default());
     armor[1] = chestplate(200);
     let stored = PlayerSave {
         player_id: save_id(player),
@@ -90,7 +92,7 @@ fn customized_save(player: PlayerId) -> (PlayerSave, PlayerSave) {
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
-        armor,
+        armor: armor.clone(),
     };
     let save = PlayerSave {
         player_id: save_id(player),
@@ -111,7 +113,7 @@ fn customized_save(player: PlayerId) -> (PlayerSave, PlayerSave) {
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
-        armor,
+        armor: armor.clone(),
     };
     (stored, save)
 }
@@ -143,14 +145,14 @@ fn expected_actor(session: SessionKey, save: &PlayerSave) -> ActorRecord {
 }
 
 fn expected_inventory(save: &PlayerSave) -> InventoryRecord {
-    let mut slots = [ItemStack::default(); 36];
-    slots[0..9].copy_from_slice(&save.inventory.hotbar.slots);
-    slots[9..36].copy_from_slice(&save.inventory.backpack);
+    let mut slots = std::array::from_fn(|_| ItemStack::default());
+    slots[0..9].clone_from_slice(&save.inventory.hotbar.slots);
+    slots[9..36].clone_from_slice(&save.inventory.backpack);
     InventoryRecord::try_new(
         slots,
         HotbarSlot::new(save.inventory.hotbar.selected).unwrap(),
-        save.armor,
-        [ItemStack::default(); 9],
+        save.armor.clone(),
+        std::array::from_fn(|_| ItemStack::default()),
         CraftingSize::Personal,
     )
     .unwrap()
@@ -570,7 +572,7 @@ fn live_projectile_hit_publishes_final_player_state_before_confirmation() {
     authority.advance_tick(TickBudget::full()).unwrap();
     let victim_login = admitted(1, "Ada");
     let mut victim_save = customized_save(victim_login.player_id()).1;
-    victim_save.armor = [ItemStack::default(); 4];
+    victim_save.armor = std::array::from_fn(|_| ItemStack::default());
     let victim = authority
         .admit(victim_login, TransportKind::Memory)
         .unwrap();
@@ -733,7 +735,9 @@ fn air_chunk() -> Chunk {
             24
         ],
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
         furnaces: vec![FurnaceSlot::default(); 32],
         chests: vec![ChestSlot::default(); 16],
     }
@@ -753,7 +757,7 @@ fn chest_chunk() -> Chunk {
         packed: vec![0; 1024],
     };
     section.packed[(index % 4096) / 4] |= u64::from(CHEST_BLOCK) << (((index % 4096) % 4) * 15);
-    let mut items = [ItemStack::default(); 27];
+    let mut items = std::array::from_fn(|_| ItemStack::default());
     items[0] = coal(3);
     chunk.chests[0] = ChestSlot {
         generation: 1,
@@ -793,7 +797,7 @@ fn commit_full_overlay(authority: &mut AuthorityState) {
     ctx.preload_drop(drop_record(4, 7));
     let sparse_ref =
         ContainerRef::try_new(ChunkPos::new(9, 9), ContainerKind::Chest, 0, 1).unwrap();
-    let mut chest_items = [ItemStack::default(); 27];
+    let mut chest_items = std::array::from_fn(|_| ItemStack::default());
     chest_items[1] = coal(9);
     ctx.preload_container(ContainerRecord {
         reference: sparse_ref,
@@ -829,6 +833,7 @@ fn commit_full_overlay(authority: &mut AuthorityState) {
             aux.fresh = true;
             aux
         }),
+        item_cooldowns: Default::default(),
     }))
     .unwrap();
     let mining_key = ActorKey::Hostile(HostileId::try_new(13).unwrap());
@@ -1010,7 +1015,7 @@ fn consecutive_live_ticks_carry_residents() {
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
-        armor: [ItemStack::default(); 4],
+        armor: std::array::from_fn(|_| ItemStack::default()),
     };
     let session = login_session(&mut authority, login, stored);
     commit_full_overlay(&mut authority);
@@ -1226,7 +1231,7 @@ fn full_residents_carry_within_caps() {
             respawn_present: false,
             respawn_position: [0.0; 3],
             respawn_dimension: 0,
-            armor: [ItemStack::default(); 4],
+            armor: std::array::from_fn(|_| ItemStack::default()),
         };
         authority.install(session, Some(stored)).unwrap();
         authority.activate(session).unwrap();
@@ -1329,6 +1334,7 @@ fn live_reset_keeps_physics_lanes_while_regen_and_actions_advance() {
             respawn: Some((Dimension::DEPTHS, BlockPos::new(16, 64, 32))),
             workbench: None,
         },
+        item_cooldowns: Default::default(),
     };
     let mut context = TickContext::harness(&mut authority, TickBudget::full());
     context.stage(RuleEffect::Actor(actor.clone())).unwrap();
@@ -1562,7 +1568,7 @@ fn first_tick_intake_preserves_saved_bed_respawn() {
             respawn_present: true,
             respawn_position: expected_pos,
             respawn_dimension: 0,
-            armor: [ItemStack::default(); 4],
+            armor: std::array::from_fn(|_| ItemStack::default()),
         };
         if open_workbench {
             let mut front = air_chunk();

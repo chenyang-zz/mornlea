@@ -58,6 +58,7 @@ fn stack(item: u16, count: u8) -> ItemStack {
         item,
         count,
         durability: 0,
+        components: None,
     }
 }
 
@@ -103,7 +104,7 @@ fn player_body(position: [f32; 3]) -> PlayerSave {
         respawn_present: false,
         respawn_position: [0.0, 0.0, 0.0],
         respawn_dimension: 0,
-        armor: [ItemStack::default(); 4],
+        armor: std::array::from_fn(|_| ItemStack::default()),
     }
 }
 
@@ -160,9 +161,9 @@ fn furnace_ref(slot: u8, generation: u32) -> ContainerRef {
 }
 
 fn chest_record(slot: u8, generation: u32, items: &[(usize, ItemStack)]) -> ContainerRecord {
-    let mut cells = [ItemStack::default(); 27];
+    let mut cells = std::array::from_fn(|_| ItemStack::default());
     for (index, held) in items {
-        cells[*index] = *held;
+        cells[*index] = held.clone();
     }
     ContainerRecord {
         reference: chest_ref(slot, generation),
@@ -223,9 +224,15 @@ fn install_container(context: &mut TickContext<'_>, record: ContainerRecord) {
             24
         ],
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        furnaces: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        chests: std::iter::repeat_with(|| Default::default())
+            .take(16)
+            .collect(),
     };
     for record in records {
         let slot = usize::from(record.reference.slot());
@@ -261,9 +268,9 @@ fn install_container(context: &mut TickContext<'_>, record: ContainerRecord) {
                     active: true,
                     generation: record.reference.generation(),
                     block_index: index as u32,
-                    input: slots[0],
-                    fuel: slots[1],
-                    output: slots[2],
+                    input: slots[0].clone(),
+                    fuel: slots[1].clone(),
+                    output: slots[2].clone(),
                     burn_ticks: fuel as u16,
                     burn_total: burn_total as u16,
                     progress_ticks: progress as u8,
@@ -338,7 +345,7 @@ fn viewer_scene(
         .expect("actor");
     let mut inventory = InventoryRecord::empty();
     for (index, held) in slots {
-        inventory.slots[*index] = *held;
+        inventory.slots[*index] = held.clone();
     }
     context.preload_inventory(actor, inventory);
     context.preload_block(observation(BlockPos::new(0, 65, 0), AIR));
@@ -350,7 +357,7 @@ fn inventory_of(context: &TickContext<'_>, actor: ActorKey) -> InventoryRecord {
     context
         .read()
         .inventory(actor)
-        .copied()
+        .cloned()
         .expect("inventory staged")
 }
 
@@ -409,9 +416,15 @@ fn air_chunk(context: &mut TickContext<'_>, key: ChunkKey) {
             24
         ],
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        furnaces: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        chests: std::iter::repeat_with(|| Default::default())
+            .take(16)
+            .collect(),
     };
     context.preload_ready_chunk(ReadyChunk::try_new(key, 1, 1, chunk).unwrap());
 }
@@ -504,9 +517,15 @@ fn ready_open_binds_exact_slot_before_first_move() {
             24
         ],
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        furnaces: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        chests: std::iter::repeat_with(|| Default::default())
+            .take(16)
+            .collect(),
     };
     let index = chunk_block_index(target) as usize;
     let mut packed = vec![0; 1024];
@@ -1211,9 +1230,15 @@ fn exhausted_chunk_revision_cannot_debit_container_transfer() {
             24
         ],
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        furnaces: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        chests: std::iter::repeat_with(|| Default::default())
+            .take(16)
+            .collect(),
     };
     let index = chunk_block_index(target) as usize;
     let mut packed = vec![0; 1024];
@@ -1327,6 +1352,7 @@ fn sneaking_open_preserves_previous_exact_lease() {
             respawn: None,
             workbench: None,
         },
+        item_cooldowns: Default::default(),
     }))
     .unwrap();
     assert_eq!(
@@ -1458,9 +1484,15 @@ fn ready_container_ray_passes_fluids_and_open_door_halves() {
                 24
             ],
             biomes: storage::uniform_biome_sections(0),
-            drops: vec![Default::default(); 32],
-            furnaces: vec![Default::default(); 32],
-            chests: vec![Default::default(); 16],
+            drops: std::iter::repeat_with(|| Default::default())
+                .take(32)
+                .collect(),
+            furnaces: std::iter::repeat_with(|| Default::default())
+                .take(32)
+                .collect(),
+            chests: std::iter::repeat_with(|| Default::default())
+                .take(16)
+                .collect(),
         };
         for (pos, block) in [
             (target, CHEST_BLOCK),

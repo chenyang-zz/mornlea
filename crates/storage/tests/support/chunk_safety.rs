@@ -53,6 +53,6 @@ pub fn activate_chest(save: &mut ChunkSave, slot: usize, block_index: u32) {
         generation: 1,
         active: true,
         block_index,
-        items: [ItemStack::default(); 27],
+        items: [ItemStack::EMPTY; 27],
     };
 }

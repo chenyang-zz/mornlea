@@ -12,9 +12,9 @@ impl<'a> TickContext<'a> {
             !self.ready.contains_key(&observed.key),
             "sparse fixture cells cannot override Ready chunks"
         );
-        self.drops
-            .entry(observed.key)
-            .or_insert_with(|| DropState::new(observed.key, [Default::default(); 32]));
+        self.drops.entry(observed.key).or_insert_with(|| {
+            DropState::new(observed.key, std::array::from_fn(|_| Default::default()))
+        });
         self.blocks.insert((observed.key, observed.pos), observed);
     }
 
@@ -47,7 +47,7 @@ impl<'a> TickContext<'a> {
             };
             self.drops
                 .entry(key)
-                .or_insert_with(|| DropState::new(key, [Default::default(); 32]))
+                .or_insert_with(|| DropState::new(key, std::array::from_fn(|_| Default::default())))
                 .seed(key, record)
                 .expect("fixture drop must have a unique valid slot");
         }

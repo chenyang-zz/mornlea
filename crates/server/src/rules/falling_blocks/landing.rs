@@ -66,11 +66,7 @@ fn remove_with_optional_drop(
             },
             updated.dimension,
             origin,
-            vec![ItemStack {
-                item,
-                count: 1,
-                durability: 0,
-            }],
+            vec![ItemStack::plain(item, 1, 0)],
             pickup_delay,
         )
         .map_err(|_| ServerError::Internal {

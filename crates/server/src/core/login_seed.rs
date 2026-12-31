@@ -63,16 +63,16 @@ pub fn seed_player(session: SessionKey, save: &PlayerSave) -> Result<SeededPlaye
         survival,
         ActorBody::Player(save.clone()),
     )?;
-    let mut slots = [ItemStack::default(); 36];
-    slots[0..HOTBAR_SLOTS].copy_from_slice(&save.inventory.hotbar.slots);
-    slots[HOTBAR_SLOTS..HOTBAR_SLOTS + BACKPACK_SLOTS].copy_from_slice(&save.inventory.backpack);
+    let mut slots = [ItemStack::EMPTY; 36];
+    slots[0..HOTBAR_SLOTS].clone_from_slice(&save.inventory.hotbar.slots);
+    slots[HOTBAR_SLOTS..HOTBAR_SLOTS + BACKPACK_SLOTS].clone_from_slice(&save.inventory.backpack);
     let selected = HotbarSlot::new(save.inventory.hotbar.selected)
         .map_err(|_| ServerError::InvalidInput { field: "inventory" })?;
     let inventory = InventoryRecord::try_new(
         slots,
         selected,
-        save.armor,
-        [ItemStack::default(); 9],
+        save.armor.clone(),
+        [ItemStack::EMPTY; 9],
         CraftingSize::Personal,
     )?;
     Ok(SeededPlayer { actor, inventory })

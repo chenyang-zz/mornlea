@@ -17,16 +17,8 @@ pub(crate) struct ContainerState {
 impl ContainerState {
     pub(crate) fn new(chunk: &Chunk, revision: u64) -> Self {
         Self {
-            furnaces: chunk
-                .furnaces
-                .as_slice()
-                .try_into()
-                .expect("validated furnace slots"),
-            chests: chunk
-                .chests
-                .as_slice()
-                .try_into()
-                .expect("validated chest slots"),
+            furnaces: std::array::from_fn(|i| chunk.furnaces[i].clone()),
+            chests: std::array::from_fn(|i| chunk.chests[i].clone()),
             dirty: false,
             revision,
         }
@@ -44,19 +36,19 @@ impl ContainerState {
         let index = usize::from(reference.slot());
         let slots = match reference.kind() {
             ContainerKind::Chest => {
-                let slot = self.chests[index];
+                let slot = &self.chests[index];
                 if !slot.active || slot.generation != reference.generation() {
                     return None;
                 }
-                ContainerSlots::Chest(slot.items)
+                ContainerSlots::Chest(slot.items.clone())
             }
             ContainerKind::Furnace => {
-                let slot = self.furnaces[index];
+                let slot = &self.furnaces[index];
                 if !slot.active || slot.generation != reference.generation() {
                     return None;
                 }
                 ContainerSlots::Furnace {
-                    slots: [slot.input, slot.fuel, slot.output],
+                    slots: [slot.input.clone(), slot.fuel.clone(), slot.output.clone()],
                     fuel: u32::from(slot.burn_ticks),
                     burn_total: u32::from(slot.burn_total),
                     progress: u32::from(slot.progress_ticks),
@@ -151,8 +143,8 @@ impl ContainerState {
         match (&after.slots, before.reference.kind()) {
             (ContainerSlots::Chest(items), ContainerKind::Chest) => {
                 let next = ChestSlot {
-                    items: *items,
-                    ..self.chests[index]
+                    items: items.clone(),
+                    ..self.chests[index].clone()
                 };
                 if !next.is_valid() {
                     return Err(invalid());
@@ -170,13 +162,13 @@ impl ContainerState {
                 ContainerKind::Furnace,
             ) => {
                 let next = FurnaceSlot {
-                    input: slots[0],
-                    fuel: slots[1],
-                    output: slots[2],
+                    input: slots[0].clone(),
+                    fuel: slots[1].clone(),
+                    output: slots[2].clone(),
                     burn_ticks: u16::try_from(*fuel).map_err(|_| invalid())?,
                     burn_total: u16::try_from(*burn_total).map_err(|_| invalid())?,
                     progress_ticks: u8::try_from(*progress).map_err(|_| invalid())?,
-                    ..self.furnaces[index]
+                    ..self.furnaces[index].clone()
                 };
                 if !next.is_valid() {
                     return Err(invalid());
@@ -271,7 +263,7 @@ pub(crate) fn validate_slots(record: &ContainerRecord) -> Result<(), RuleReject>
         (ContainerSlots::Chest(items), ContainerKind::Chest) => ChestSlot {
             generation: record.reference.generation(),
             active: true,
-            items: *items,
+            items: items.clone(),
             ..Default::default()
         }
         .is_valid(),
@@ -286,9 +278,9 @@ pub(crate) fn validate_slots(record: &ContainerRecord) -> Result<(), RuleReject>
         ) => FurnaceSlot {
             generation: record.reference.generation(),
             active: true,
-            input: slots[0],
-            fuel: slots[1],
-            output: slots[2],
+            input: slots[0].clone(),
+            fuel: slots[1].clone(),
+            output: slots[2].clone(),
             burn_ticks: u16::try_from(*fuel).map_err(|_| invalid())?,
             burn_total: u16::try_from(*burn_total).map_err(|_| invalid())?,
             progress_ticks: u8::try_from(*progress).map_err(|_| invalid())?,

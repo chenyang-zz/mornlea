@@ -17,7 +17,7 @@ const MAX_TELEPORT_Y: f32 = 320.0;
 
 pub(crate) const HELP_TEXT: &str = "Commands: /help | /time set <day|noon|night|midnight|ticks> | /time query | /weather <clear|rain|thunder> | /difficulty [peaceful|easy|normal|hard] | /dimension [overworld|depths] | /give <item> [count] | /tp [overworld|depths] <x> <y> <z>";
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum SlashCommand {
     Help,
     TimeSet(u64),
@@ -229,11 +229,11 @@ fn parse_give(args: &[&str]) -> Result<SlashCommand, &'static str> {
     let durability = domain::durability_max(item).unwrap_or(0);
     let validated = domain::ItemStack::try_new(item, count, durability)
         .map_err(|_| "Item count exceeds the valid stack limit.")?;
-    Ok(SlashCommand::Give(ItemStack {
-        item: validated.item(),
-        count: validated.count(),
-        durability: validated.durability(),
-    }))
+    Ok(SlashCommand::Give(ItemStack::plain(
+        validated.item(),
+        validated.count(),
+        validated.durability(),
+    )))
 }
 
 fn parse_tp(args: &[&str]) -> Result<SlashCommand, &'static str> {

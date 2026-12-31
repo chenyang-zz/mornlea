@@ -128,7 +128,7 @@ fn invariant_fault_scene() -> (AuthorityState, SessionKey, SessionKey) {
     open_bench(&mut state, owner);
     stage(&mut state, |context| {
         let actor = ActorKey::Player(owner);
-        let mut inventory = *context.read().inventory(actor).unwrap();
+        let mut inventory = context.read().inventory(actor).unwrap().clone();
         inventory.slots.fill(storage(ITEM_STONE, 64));
         inventory.crafting[4] = storage(ITEM_DIRT, 64);
         context.preload_inventory(actor, inventory);

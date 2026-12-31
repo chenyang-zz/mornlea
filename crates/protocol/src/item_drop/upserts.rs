@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use super::id::{self, DROP_ID_WIRE_BYTES, DropId, MAX_ITEM_DROP_BATCH};
 use crate::batch::UvarintCountBatch;
 use crate::block::MAX_CHUNK_BLOCK_INDEX;
@@ -5,19 +7,21 @@ use crate::bytes::ByteDecoder;
 use crate::bytes::publish_packet;
 use crate::error::ProtocolError;
 use crate::item_stack;
+use crate::login::MAX_SMALL_PAYLOAD_BYTES;
 use crate::varint::canonical_uvarint_length;
 
 pub const ITEM_DROP_WIRE_BYTES: usize = DROP_ID_WIRE_BYTES + 4 + 5;
 
 const BATCH_TICK_WIRE_BYTES: usize = 8;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ItemDrop {
     pub id: DropId,
     pub block_index: u32,
     pub item: u16,
     pub count: u8,
     pub durability: u16,
+    pub components: Option<Arc<domain::ItemComponents>>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -48,7 +52,12 @@ impl ItemDropUpserts {
             if drop.block_index >= MAX_CHUNK_BLOCK_INDEX {
                 return Err(ProtocolError::InvalidRange);
             }
-            item_stack::checked(drop.item, drop.count, drop.durability)?;
+            item_stack::checked_with_components(
+                drop.item,
+                drop.count,
+                drop.durability,
+                drop.components.clone(),
+            )?;
             if previous.is_some_and(|last| last >= drop.id) {
                 return Err(ProtocolError::InvalidRange);
             }
@@ -57,16 +66,37 @@ impl ItemDropUpserts {
         Ok(())
     }
 
+    pub fn batch_header_wire_len(count: usize) -> usize {
+        BATCH_TICK_WIRE_BYTES + canonical_uvarint_length(count as u32)
+    }
+
+    pub fn record_wire_len(stack: &domain::ItemStack) -> Result<usize, ProtocolError> {
+        let stack_len = item_stack::encoded_len(stack)?;
+        DROP_ID_WIRE_BYTES
+            .checked_add(4)
+            .and_then(|base| base.checked_add(stack_len))
+            .ok_or(ProtocolError::Allocation)
+    }
+
     pub fn encoded_len(&self) -> Result<usize, ProtocolError> {
         self.valid()?;
-        let count = self.drops.len();
-        let records = count
-            .checked_mul(ITEM_DROP_WIRE_BYTES)
-            .ok_or(ProtocolError::Allocation)?;
-        BATCH_TICK_WIRE_BYTES
-            .checked_add(canonical_uvarint_length(count as u32))
-            .and_then(|length| length.checked_add(records))
-            .ok_or(ProtocolError::Allocation)
+        let mut length = Self::batch_header_wire_len(self.drops.len());
+        for drop in &self.drops {
+            let stack = item_stack::checked_with_components(
+                drop.item,
+                drop.count,
+                drop.durability,
+                drop.components.clone(),
+            )?;
+            let record = Self::record_wire_len(&stack)?;
+            length = length
+                .checked_add(record)
+                .ok_or(ProtocolError::Allocation)?;
+        }
+        if length > MAX_SMALL_PAYLOAD_BYTES {
+            return Err(ProtocolError::Allocation);
+        }
+        Ok(length)
     }
 
     pub fn encode_into(&self, dst: &mut [u8]) -> Result<usize, ProtocolError> {
@@ -75,13 +105,16 @@ impl ItemDropUpserts {
             writer.u64(self.server_tick);
             writer.uvarint(self.drops.len() as u32);
             for drop in &self.drops {
+                let stack = item_stack::checked_with_components(
+                    drop.item,
+                    drop.count,
+                    drop.durability,
+                    drop.components.clone(),
+                )
+                .expect("validated item drop is encodable");
                 id::write_into(drop.id, writer);
                 writer.u32(drop.block_index);
-                item_stack::write_into(
-                    item_stack::checked(drop.item, drop.count, drop.durability)
-                        .expect("validated item drop is encodable"),
-                    writer,
-                );
+                item_stack::write_into(&stack, writer);
             }
         })
     }
@@ -109,6 +142,7 @@ impl ItemDropUpserts {
                 item: stack.item(),
                 count: stack.count(),
                 durability: stack.durability(),
+                components: stack.components_arc().cloned(),
             });
         }
         decoder.done()?;

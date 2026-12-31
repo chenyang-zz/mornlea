@@ -106,7 +106,7 @@ pub(crate) fn step_furnace_slot(
     coal_burn_ticks: u16,
     smelt_ticks: u8,
 ) -> bool {
-    let before = *slot;
+    let before = slot.clone();
     let was_lit = slot.burn_ticks > 0;
     if was_lit {
         slot.burn_ticks -= 1;
@@ -118,7 +118,9 @@ pub(crate) fn step_furnace_slot(
     };
     let can_burn = product.is_some_and(|out| {
         slot.output.item == ITEM_NONE
-            || (slot.output.item == out && slot.output.count < MAX_STACK_COUNT)
+            || (slot.output.item == out
+                && slot.output.components.is_none()
+                && slot.output.count < MAX_STACK_COUNT)
     });
     if slot.burn_ticks > 0 || (slot.fuel.count > 0 && slot.input.count > 0) {
         if slot.burn_ticks == 0 && can_burn {
@@ -148,11 +150,7 @@ pub(crate) fn step_furnace_slot(
                 }
                 let out = product.expect("can_burn guarantees smelting product");
                 if slot.output.item == ITEM_NONE {
-                    slot.output = ItemStack {
-                        item: out,
-                        count: 1,
-                        durability: 0,
-                    };
+                    slot.output = ItemStack::plain(out, 1, 0);
                 } else {
                     slot.output.count += 1;
                 }
@@ -187,9 +185,9 @@ fn advance_furnace(
         generation: record.reference.generation(),
         active: true,
         block_index: 0,
-        input: slots[0],
-        fuel: slots[1],
-        output: slots[2],
+        input: slots[0].clone(),
+        fuel: slots[1].clone(),
+        output: slots[2].clone(),
         burn_ticks: u16::try_from(*fuel)
             .map_err(|_| ServerError::InvalidInput { field: "fuel" })?,
         burn_total: u16::try_from(*burn_total).map_err(|_| ServerError::InvalidInput {

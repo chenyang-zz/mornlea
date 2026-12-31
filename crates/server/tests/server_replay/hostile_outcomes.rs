@@ -93,7 +93,7 @@ fn player(key: SessionKey, tag: u8, position: [f32; 3]) -> ActorRecord {
             respawn_present: false,
             respawn_position: [0.0; 3],
             respawn_dimension: 0,
-            armor: [ItemStack::default(); 4],
+            armor: std::array::from_fn(|_| ItemStack::default()),
         }),
     )
     .unwrap()
@@ -188,6 +188,7 @@ fn runtime(key: ActorKey, primary: bool) -> ActorRuntime {
             respawn: None,
             workbench: None,
         },
+        item_cooldowns: Default::default(),
     }
 }
 
@@ -391,17 +392,22 @@ fn stale_selected_item_refuses_hit_without_wear() {
     air_ray(&mut ctx, None);
     let batch = HostileMeleeBatch::try_new(ctx.read().tick(), &[]).unwrap();
     let frame = provider::freeze(&ctx, &batch).unwrap();
-    let before = *ctx.read().inventory(ActorKey::Player(attacker)).unwrap();
-    let mut after = before;
+    let before = ctx
+        .read()
+        .inventory(ActorKey::Player(attacker))
+        .unwrap()
+        .clone();
+    let mut after = before.clone();
     after.slots[0] = ItemStack {
         item: 47,
         count: 1,
         durability: 1,
+        components: None,
     };
     ctx.stage(RuleEffect::Inventory(server::contracts::InventoryPatch {
         actor: ActorKey::Player(attacker),
-        before,
-        after,
+        before: before.clone(),
+        after: after.clone(),
     }))
     .unwrap();
     let outcome = provider::settle_frame(&mut ctx, frame).unwrap();
@@ -473,17 +479,22 @@ fn latest_sword_durability_and_fractional_exhaustion_settle_together() {
         .unwrap();
     ctx.stage(RuleEffect::Runtime(hostile_runtime(victim)))
         .unwrap();
-    let before = *ctx.read().inventory(ActorKey::Player(attacker)).unwrap();
-    let mut after = before;
+    let before = ctx
+        .read()
+        .inventory(ActorKey::Player(attacker))
+        .unwrap()
+        .clone();
+    let mut after = before.clone();
     after.slots[0] = ItemStack {
         item: 47,
         count: 1,
         durability: 2,
+        components: None,
     };
     ctx.stage(RuleEffect::Inventory(server::contracts::InventoryPatch {
         actor: ActorKey::Player(attacker),
-        before,
-        after,
+        before: before.clone(),
+        after: after.clone(),
     }))
     .unwrap();
     let mut charge = ctx
@@ -498,13 +509,17 @@ fn latest_sword_durability_and_fractional_exhaustion_settle_together() {
     air_ray(&mut ctx, None);
     let batch = HostileMeleeBatch::try_new(ctx.read().tick(), &[]).unwrap();
     let frame = provider::freeze(&ctx, &batch).unwrap();
-    let before = *ctx.read().inventory(ActorKey::Player(attacker)).unwrap();
-    let mut after = before;
+    let before = ctx
+        .read()
+        .inventory(ActorKey::Player(attacker))
+        .unwrap()
+        .clone();
+    let mut after = before.clone();
     after.slots[0].durability = 1;
     ctx.stage(RuleEffect::Inventory(server::contracts::InventoryPatch {
         actor: ActorKey::Player(attacker),
-        before,
-        after,
+        before: before.clone(),
+        after: after.clone(),
     }))
     .unwrap();
     let outcome = provider::settle_frame(&mut ctx, frame).unwrap();
@@ -518,7 +533,8 @@ fn latest_sword_durability_and_fractional_exhaustion_settle_together() {
         ItemStack {
             item: 50,
             count: 1,
-            durability: 0
+            durability: 0,
+            components: None,
         }
     );
     let runtime = ctx.read().runtime(ActorKey::Player(attacker)).unwrap();
@@ -543,17 +559,22 @@ fn armor_uses_frozen_points_and_wears_each_reducing_piece() {
     environment(&mut ctx);
     stage_player(&mut ctx, attacker, 1, [0.5, 1.0, 0.5], true);
     stage_player(&mut ctx, victim, 2, [0.5, 1.0, -1.0], false);
-    let before = *ctx.read().inventory(ActorKey::Player(attacker)).unwrap();
-    let mut after = before;
+    let before = ctx
+        .read()
+        .inventory(ActorKey::Player(attacker))
+        .unwrap()
+        .clone();
+    let mut after = before.clone();
     after.slots[0] = ItemStack {
         item: 49,
         count: 1,
         durability: 2,
+        components: None,
     };
     ctx.stage(RuleEffect::Inventory(server::contracts::InventoryPatch {
         actor: ActorKey::Player(attacker),
-        before,
-        after,
+        before: before.clone(),
+        after: after.clone(),
     }))
     .unwrap();
     let mut charged = ctx
@@ -563,19 +584,24 @@ fn armor_uses_frozen_points_and_wears_each_reducing_piece() {
         .clone();
     charged.combat = server::contracts::CombatRuntime::charged(49);
     ctx.stage(RuleEffect::Runtime(charged)).unwrap();
-    let before = *ctx.read().inventory(ActorKey::Player(victim)).unwrap();
-    let mut after = before;
+    let before = ctx
+        .read()
+        .inventory(ActorKey::Player(victim))
+        .unwrap()
+        .clone();
+    let mut after = before.clone();
     for (slot, item) in [58, 59, 60, 61].into_iter().enumerate() {
         after.armor[slot] = ItemStack {
             item,
             count: 1,
             durability: 2,
+            components: None,
         };
     }
     ctx.stage(RuleEffect::Inventory(server::contracts::InventoryPatch {
         actor: ActorKey::Player(victim),
-        before,
-        after,
+        before: before.clone(),
+        after: after.clone(),
     }))
     .unwrap();
     air_ray(&mut ctx, None);
@@ -1077,16 +1103,21 @@ fn both_bow_forms_are_excluded() {
         environment(&mut ctx);
         stage_player(&mut ctx, attacker, 1, [0.5, 1.0, 0.5], true);
         stage_player(&mut ctx, victim, 2, [0.5, 1.0, -1.0], false);
-        let before = *ctx.read().inventory(ActorKey::Player(attacker)).unwrap();
-        let mut after = before;
+        let before = ctx
+            .read()
+            .inventory(ActorKey::Player(attacker))
+            .unwrap()
+            .clone();
+        let mut after = before.clone();
         after.slots[0] = ItemStack {
             item,
             count: 1,
             durability: 1,
+            components: None,
         };
         ctx.stage(RuleEffect::Inventory(server::contracts::InventoryPatch {
             actor: ActorKey::Player(attacker),
-            before,
+            before: before.clone(),
             after,
         }))
         .unwrap();
@@ -1530,16 +1561,21 @@ fn hostile_reservation_blocks_later_player_hit() {
         .clone();
     aimed.look = LookAngles::try_new(std::f32::consts::PI, 0.0).unwrap();
     ctx.stage(RuleEffect::Actor(aimed)).unwrap();
-    let before = *ctx.read().inventory(ActorKey::Player(player_key)).unwrap();
-    let mut armed = before;
+    let before = ctx
+        .read()
+        .inventory(ActorKey::Player(player_key))
+        .unwrap()
+        .clone();
+    let mut armed = before.clone();
     armed.slots[0] = ItemStack {
         item: domain::items::ITEM_STONE_PICKAXE,
         count: 1,
         durability: 2,
+        components: None,
     };
     ctx.stage(RuleEffect::Inventory(server::contracts::InventoryPatch {
         actor: ActorKey::Player(player_key),
-        before,
+        before: before.clone(),
         after: armed,
     }))
     .unwrap();
@@ -1599,7 +1635,8 @@ fn hostile_reservation_blocks_later_player_hit() {
         ItemStack {
             item: domain::items::ITEM_STONE_PICKAXE,
             count: 1,
-            durability: 2
+            durability: 2,
+            components: None,
         }
     );
     assert!(ctx.events().is_empty());
@@ -1660,29 +1697,38 @@ fn stale_selected_slot_refuses_hit() {
     environment(&mut ctx);
     stage_player(&mut ctx, attacker, 1, [0.5, 1.0, 0.5], true);
     stage_player(&mut ctx, victim, 2, [0.5, 1.0, -1.0], false);
-    let before = *ctx.read().inventory(ActorKey::Player(attacker)).unwrap();
-    let mut armed = before;
+    let before = ctx
+        .read()
+        .inventory(ActorKey::Player(attacker))
+        .unwrap()
+        .clone();
+    let mut armed = before.clone();
     armed.slots[0] = ItemStack {
         item: 47,
         count: 1,
         durability: 2,
+        components: None,
     };
     ctx.stage(RuleEffect::Inventory(server::contracts::InventoryPatch {
         actor: ActorKey::Player(attacker),
-        before,
+        before: before.clone(),
         after: armed,
     }))
     .unwrap();
     air_ray(&mut ctx, None);
     let batch = HostileMeleeBatch::try_new(ctx.read().tick(), &[]).unwrap();
     let frame = provider::freeze(&ctx, &batch).unwrap();
-    let before = *ctx.read().inventory(ActorKey::Player(attacker)).unwrap();
-    let mut after = before;
+    let before = ctx
+        .read()
+        .inventory(ActorKey::Player(attacker))
+        .unwrap()
+        .clone();
+    let mut after = before.clone();
     after.selected = HotbarSlot::new(1).unwrap();
     ctx.stage(RuleEffect::Inventory(server::contracts::InventoryPatch {
         actor: ActorKey::Player(attacker),
-        before,
-        after,
+        before: before.clone(),
+        after: after.clone(),
     }))
     .unwrap();
     let outcome = provider::settle_frame(&mut ctx, frame).unwrap();
@@ -1720,7 +1766,8 @@ fn stale_selected_slot_refuses_hit() {
         ItemStack {
             item: 47,
             count: 1,
-            durability: 2
+            durability: 2,
+            components: None,
         }
     );
     assert_eq!(
@@ -1743,29 +1790,38 @@ fn stale_selected_count_refuses_hit() {
     environment(&mut ctx);
     stage_player(&mut ctx, attacker, 1, [0.5, 1.0, 0.5], true);
     stage_player(&mut ctx, victim, 2, [0.5, 1.0, -1.0], false);
-    let before = *ctx.read().inventory(ActorKey::Player(attacker)).unwrap();
-    let mut armed = before;
+    let before = ctx
+        .read()
+        .inventory(ActorKey::Player(attacker))
+        .unwrap()
+        .clone();
+    let mut armed = before.clone();
     armed.slots[0] = ItemStack {
         item: 47,
         count: 1,
         durability: 2,
+        components: None,
     };
     ctx.stage(RuleEffect::Inventory(server::contracts::InventoryPatch {
         actor: ActorKey::Player(attacker),
-        before,
+        before: before.clone(),
         after: armed,
     }))
     .unwrap();
     air_ray(&mut ctx, None);
     let batch = HostileMeleeBatch::try_new(ctx.read().tick(), &[]).unwrap();
     let frame = provider::freeze(&ctx, &batch).unwrap();
-    let before = *ctx.read().inventory(ActorKey::Player(attacker)).unwrap();
-    let mut after = before;
+    let before = ctx
+        .read()
+        .inventory(ActorKey::Player(attacker))
+        .unwrap()
+        .clone();
+    let mut after = before.clone();
     after.slots[0].count = 2;
     ctx.stage(RuleEffect::Inventory(server::contracts::InventoryPatch {
         actor: ActorKey::Player(attacker),
-        before,
-        after,
+        before: before.clone(),
+        after: after.clone(),
     }))
     .unwrap();
     let outcome = provider::settle_frame(&mut ctx, frame).unwrap();
@@ -1788,7 +1844,8 @@ fn stale_selected_count_refuses_hit() {
         ItemStack {
             item: 47,
             count: 2,
-            durability: 2
+            durability: 2,
+            components: None,
         }
     );
     assert!(ctx.events().is_empty());
@@ -1893,8 +1950,16 @@ fn unreduced_hits_wear_no_armor() {
     environment(&mut ctx);
     stage_player(&mut ctx, attacker, 1, [0.5, 1.0, 0.5], true);
     stage_player(&mut ctx, victim, 2, [0.5, 1.0, -1.0], false);
-    let before_attacker = *ctx.read().inventory(ActorKey::Player(attacker)).unwrap();
-    let before_victim = *ctx.read().inventory(ActorKey::Player(victim)).unwrap();
+    let before_attacker = ctx
+        .read()
+        .inventory(ActorKey::Player(attacker))
+        .unwrap()
+        .clone();
+    let before_victim = ctx
+        .read()
+        .inventory(ActorKey::Player(victim))
+        .unwrap()
+        .clone();
     air_ray(&mut ctx, None);
     let batch = HostileMeleeBatch::try_new(ctx.read().tick(), &[]).unwrap();
     let outcome = provider::advance(&mut ctx, &batch).unwrap();
@@ -1919,10 +1984,10 @@ fn unreduced_hits_wear_no_armor() {
         before_victim.armor
     );
 
-    let mut armor = [ItemStack::default(); 4];
+    let mut armor = std::array::from_fn(|_| ItemStack::default());
     let effective = server::rules::inventory::settle_damage(DamageCause::Melee, 1.0, 2, &mut armor);
     assert!((effective - 0.94).abs() < 1e-5);
-    assert_eq!(armor, [ItemStack::default(); 4]);
+    assert_eq!(armor, std::array::from_fn(|_| ItemStack::default()));
 }
 
 #[test]
@@ -1932,16 +1997,21 @@ fn non_sword_holds_no_wear() {
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
     environment(&mut ctx);
     stage_player(&mut ctx, attacker, 1, [0.5, 1.0, 0.5], true);
-    let before = *ctx.read().inventory(ActorKey::Player(attacker)).unwrap();
-    let mut held = before;
+    let before = ctx
+        .read()
+        .inventory(ActorKey::Player(attacker))
+        .unwrap()
+        .clone();
+    let mut held = before.clone();
     held.slots[0] = ItemStack {
         item: 1,
         count: 1,
         durability: 5,
+        components: None,
     };
     ctx.stage(RuleEffect::Inventory(server::contracts::InventoryPatch {
         actor: ActorKey::Player(attacker),
-        before,
+        before: before.clone(),
         after: held,
     }))
     .unwrap();
@@ -1970,7 +2040,8 @@ fn non_sword_holds_no_wear() {
         ItemStack {
             item: 1,
             count: 1,
-            durability: 5
+            durability: 5,
+            components: None,
         }
     );
 }
@@ -2040,16 +2111,17 @@ fn two_attackers_single_victim_single_charge() {
     aimed.look = LookAngles::try_new(std::f32::consts::PI, 0.0).unwrap();
     ctx.stage(RuleEffect::Actor(aimed)).unwrap();
     for key in [first, second] {
-        let before = *ctx.read().inventory(ActorKey::Player(key)).unwrap();
-        let mut armed = before;
+        let before = ctx.read().inventory(ActorKey::Player(key)).unwrap().clone();
+        let mut armed = before.clone();
         armed.slots[0] = ItemStack {
             item: 47,
             count: 1,
             durability: 2,
+            components: None,
         };
         ctx.stage(RuleEffect::Inventory(server::contracts::InventoryPatch {
             actor: ActorKey::Player(key),
-            before,
+            before: before.clone(),
             after: armed,
         }))
         .unwrap();
@@ -2100,7 +2172,8 @@ fn two_attackers_single_victim_single_charge() {
         ItemStack {
             item: 47,
             count: 1,
-            durability: 1
+            durability: 1,
+            components: None,
         }
     );
     assert_eq!(
@@ -2115,7 +2188,8 @@ fn two_attackers_single_victim_single_charge() {
         ItemStack {
             item: 47,
             count: 1,
-            durability: 2
+            durability: 2,
+            components: None,
         }
     );
     assert_eq!(
@@ -2180,9 +2254,15 @@ fn empty_chunk_data() -> Chunk {
             24
         ],
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        furnaces: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        chests: std::iter::repeat_with(|| Default::default())
+            .take(16)
+            .collect(),
     }
 }
 
@@ -2239,7 +2319,7 @@ fn drop_stacks(ctx: &TickContext<'_>, key: ChunkKey) -> Vec<ItemStack> {
     ctx.read()
         .drops(key)
         .iter()
-        .map(|record| record.stack)
+        .map(|record| record.stack.clone())
         .collect()
 }
 
@@ -2262,6 +2342,7 @@ fn fill_chunk(ctx: &mut TickContext<'_>, key: ChunkKey) {
                 item: 1,
                 count: 1,
                 durability: 0,
+                components: None,
             }],
             5,
         )
@@ -2276,6 +2357,7 @@ fn stack(item: u16, count: u8, durability: u16) -> ItemStack {
         item,
         count,
         durability,
+        components: None,
     }
 }
 
@@ -2601,7 +2683,7 @@ fn player_death_repacks_drops_resets_and_teleports_to_anchor() {
     before.slots[5] = stack(35, 3, 0);
     before.armor[1] = stack(58, 1, 2);
     before.crafting[0] = stack(35, 10, 0);
-    ctx.preload_inventory(key, before);
+    ctx.preload_inventory(key, before.clone());
     let report = provider::run(&mut ctx, death_call()).unwrap();
     assert_eq!(
         report,
@@ -2614,7 +2696,10 @@ fn player_death_repacks_drops_resets_and_teleports_to_anchor() {
     );
     let after = ctx.read().inventory(key).unwrap();
     assert_eq!(after.crafting_size, CraftingSize::Personal);
-    assert_eq!(after.crafting, [ItemStack::default(); 9]);
+    assert_eq!(
+        after.crafting,
+        std::array::from_fn(|_| ItemStack::default())
+    );
     assert!(after.slots.iter().all(|slot| *slot == ItemStack::default()));
     assert!(after.armor.iter().all(|slot| *slot == ItemStack::default()));
     assert_eq!(
@@ -2696,10 +2781,10 @@ fn player_repack_impossible_preserves_everything_for_retry() {
     ctx.stage(RuleEffect::Actor(record)).unwrap();
     ctx.stage(RuleEffect::Runtime(runtime(key, false))).unwrap();
     let mut before = InventoryRecord::empty();
-    before.slots = [stack(1, 64, 0); 36];
+    before.slots = std::array::from_fn(|_| stack(1, 64, 0));
     before.crafting_size = CraftingSize::Workbench;
     before.crafting[0] = stack(1, 1, 0);
-    ctx.preload_inventory(key, before);
+    ctx.preload_inventory(key, before.clone());
     let report = provider::run(&mut ctx, death_call()).unwrap();
     assert_eq!(
         (report.examined, report.applied, report.rejected),
@@ -2735,10 +2820,10 @@ fn player_unplaceable_slots_stay_for_respawn() {
     ctx.stage(RuleEffect::Actor(record)).unwrap();
     ctx.stage(RuleEffect::Runtime(runtime(key, false))).unwrap();
     let mut before = InventoryRecord::empty();
-    before.slots = [stack(1, 64, 0); 36];
+    before.slots = std::array::from_fn(|_| stack(1, 64, 0));
     before.armor[1] = stack(58, 1, 2);
     before.crafting_size = CraftingSize::Workbench;
-    ctx.preload_inventory(key, before);
+    ctx.preload_inventory(key, before.clone());
     let report = provider::run(&mut ctx, death_call()).unwrap();
     assert_eq!(
         (report.examined, report.applied, report.rejected),
@@ -2798,10 +2883,10 @@ fn stage_capacity_death(ctx: &mut TickContext<'_>, victim: SessionKey, before: I
         unreachable!()
     };
     body.health = 0.0;
-    body.armor = before.armor;
+    body.armor = before.armor.clone();
     ctx.stage(RuleEffect::Actor(record)).unwrap();
     ctx.stage(RuleEffect::Runtime(runtime(key, false))).unwrap();
-    ctx.preload_inventory(key, before);
+    ctx.preload_inventory(key, before.clone());
 }
 
 #[test]
@@ -2827,7 +2912,7 @@ fn cumulative_player_death_capacity_uses_neighbor_or_retains_later_stack() {
         let mut before = InventoryRecord::empty();
         before.slots[0] = stack(3, 1, 0);
         before.slots[1] = stack(4, 2, 0);
-        stage_capacity_death(&mut ctx, victim, before);
+        stage_capacity_death(&mut ctx, victim, before.clone());
         let report = provider::run(&mut ctx, death_call()).unwrap();
         assert_eq!(
             (report.examined, report.applied, report.rejected),
@@ -2841,7 +2926,7 @@ fn cumulative_player_death_capacity_uses_neighbor_or_retains_later_stack() {
             if neighbor_ready {
                 ItemStack::default()
             } else {
-                before.slots[1]
+                before.slots[1].clone()
             }
         );
         let local = ctx.read().drops(home).to_vec();
@@ -2856,7 +2941,7 @@ fn cumulative_player_death_capacity_uses_neighbor_or_retains_later_stack() {
             assert_eq!(remote.len(), 1);
             assert_eq!((remote[0].id.slot(), remote[0].id.generation()), (0, 1));
             assert_eq!(remote[0].position.get(), [-0.5, 1.5, -0.5]);
-            assert_eq!(remote[0].stack, before.slots[1]);
+            assert_eq!(remote[0].stack, before.slots[1].clone());
         }
         let settled = ctx.read().actor(key).unwrap();
         assert_eq!(settled.lifecycle, ActorLifecycle::Respawning);
@@ -2864,7 +2949,7 @@ fn cumulative_player_death_capacity_uses_neighbor_or_retains_later_stack() {
         assert!(ctx.events().is_empty());
         let local = ctx.read().drops(home).to_vec();
         let remote = ctx.read().drops(neighbor).to_vec();
-        let after = *after;
+        let after = after.clone();
         let record = settled.clone();
         let report = provider::run(&mut ctx, death_call()).unwrap();
         assert_eq!(
@@ -2905,7 +2990,7 @@ fn cumulative_player_death_merge_observes_earlier_slot_and_failed_attempt_rollba
         let mut before = InventoryRecord::empty();
         before.slots[0] = stack(3, first, 0);
         before.slots[1] = stack(3, later, 0);
-        stage_capacity_death(&mut ctx, victim, before);
+        stage_capacity_death(&mut ctx, victim, before.clone());
         let report = provider::run(&mut ctx, death_call()).unwrap();
         assert_eq!((report.applied, report.rejected), (1, 0));
         let local = ctx.read().drops(home).to_vec();
@@ -2962,7 +3047,7 @@ fn cumulative_player_death_revision_exhaustion_keeps_inventory_and_armor() {
     let mut before = InventoryRecord::empty();
     before.slots[0] = stack(3, 2, 0);
     before.armor[1] = stack(58, 1, 2);
-    stage_capacity_death(&mut ctx, victim, before);
+    stage_capacity_death(&mut ctx, victim, before.clone());
     let report = provider::run(&mut ctx, death_call()).unwrap();
     assert_eq!((report.applied, report.rejected), (1, 0));
     let key = ActorKey::Player(victim);
@@ -2999,22 +3084,28 @@ fn cumulative_player_death_maximum_slots_preserves_durable_forms() {
     for (index, slot) in before.armor.iter_mut().enumerate() {
         *slot = stack(58 + index as u16, 1, index as u16 + 1);
     }
-    stage_capacity_death(&mut ctx, victim, before);
+    stage_capacity_death(&mut ctx, victim, before.clone());
     let report = provider::run(&mut ctx, death_call()).unwrap();
     assert_eq!((report.applied, report.rejected), (1, 0));
     let local = ctx.read().drops(home).to_vec();
     let remote = ctx.read().drops(neighbor).to_vec();
     assert_eq!((local.len(), remote.len()), (32, 8));
     assert_eq!(
-        local.iter().map(|drop| drop.stack).collect::<Vec<_>>(),
+        local
+            .iter()
+            .map(|drop| drop.stack.clone())
+            .collect::<Vec<_>>(),
         before.slots[..32]
     );
     assert_eq!(
-        remote.iter().map(|drop| drop.stack).collect::<Vec<_>>(),
+        remote
+            .iter()
+            .map(|drop| drop.stack.clone())
+            .collect::<Vec<_>>(),
         before.slots[32..]
             .iter()
             .chain(before.armor.iter())
-            .copied()
+            .cloned()
             .collect::<Vec<_>>()
     );
     for (drops, origin) in [(&local, [0.5, 1.5, 0.5]), (&remote, [-0.5, 1.5, -0.5])] {
@@ -3038,7 +3129,7 @@ fn cumulative_player_death_maximum_slots_preserves_durable_forms() {
     let ActorBody::Player(body) = &settled.body else {
         unreachable!()
     };
-    assert_eq!(body.armor, [ItemStack::default(); 4]);
+    assert_eq!(body.armor, std::array::from_fn(|_| ItemStack::default()));
     assert_eq!(settled.survival.armor_points(), 0);
 }
 
@@ -3063,7 +3154,7 @@ fn cumulative_player_death_later_player_observes_prior_death_drops() {
         let mut before = InventoryRecord::empty();
         before.slots[0] = stack(item, 64, 0);
         before.slots[1] = stack(item + 2, 64, 0);
-        stage_capacity_death(&mut ctx, victim, before);
+        stage_capacity_death(&mut ctx, victim, before.clone());
     }
     let report = provider::run(&mut ctx, death_call()).unwrap();
     assert_eq!((report.applied, report.rejected), (2, 0));

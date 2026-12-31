@@ -46,14 +46,30 @@ pub(super) fn block_pos(position: domain::BlockPos) -> BoundaryValue {
 }
 
 pub(super) fn stack(value: &ItemStack) -> BoundaryValue {
-    BoundaryValue::fields([
-        ("item", BoundaryValue::Int(i64::from(value.item()))),
-        ("count", BoundaryValue::Int(i64::from(value.count()))),
+    let mut fields = vec![
         (
-            "durability",
+            "item".to_string(),
+            BoundaryValue::Int(i64::from(value.item())),
+        ),
+        (
+            "count".to_string(),
+            BoundaryValue::Int(i64::from(value.count())),
+        ),
+        (
+            "durability".to_string(),
             BoundaryValue::Int(i64::from(value.durability())),
         ),
-    ])
+    ];
+    if value.components().is_some() {
+        fields.push(("has_components".to_string(), BoundaryValue::Bool(true)));
+        if let Some(name) = value.custom_name() {
+            fields.push((
+                "custom_name".to_string(),
+                BoundaryValue::Text(name.to_string()),
+            ));
+        }
+    }
+    BoundaryValue::Fields(fields)
 }
 
 pub(super) fn stacks(values: &[ItemStack]) -> BoundaryValue {
@@ -225,6 +241,26 @@ pub(super) fn inventory_view(view: &InventoryUiView) -> BoundaryValue {
                 ),
             ]),
         ),
+        InventoryUiView::Cooldown(cooldown) => {
+            let group = match cooldown.group() {
+                domain::CooldownGroup::Item(item) => {
+                    BoundaryValue::tagged("Item", BoundaryValue::Int(i64::from(*item)))
+                }
+                domain::CooldownGroup::Named(id) => {
+                    BoundaryValue::tagged("Named", BoundaryValue::Text(id.as_str().to_string()))
+                }
+            };
+            BoundaryValue::tagged(
+                "Cooldown",
+                BoundaryValue::fields([
+                    ("group", group),
+                    (
+                        "duration_ticks",
+                        BoundaryValue::Int(i64::from(cooldown.duration_ticks())),
+                    ),
+                ]),
+            )
+        }
     }
 }
 

@@ -142,6 +142,7 @@ pub(super) fn runtime_for(
             bow: None,
             path: None,
             drag: None,
+            item_cooldowns: domain::ItemCooldowns::default(),
             aux: ActorAux::Hostile(HostileAux::restored(body.no_action_ticks, body.fire_ticks)),
         },
     }

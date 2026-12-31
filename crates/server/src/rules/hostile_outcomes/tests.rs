@@ -94,7 +94,7 @@ fn unit_player(key: SessionKey, position: [f32; 3]) -> ActorRecord {
             respawn_present: false,
             respawn_position: [0.0; 3],
             respawn_dimension: 0,
-            armor: [ItemStack::default(); 4],
+            armor: [ItemStack::EMPTY; 4],
         }),
     )
     .expect("player actor")
@@ -102,6 +102,7 @@ fn unit_player(key: SessionKey, position: [f32; 3]) -> ActorRecord {
 
 fn unit_runtime(key: ActorKey, aux: ActorAux) -> ActorRuntime {
     ActorRuntime {
+        item_cooldowns: domain::ItemCooldowns::default(),
         drag: None,
         key,
         controls: None,
@@ -298,6 +299,7 @@ fn bone_thrower_rolls_and_batch_follow_horizon_ranges() {
             let mut expected = Vec::new();
             if bones > 0 {
                 expected.push(ItemStack {
+                    components: None,
                     item: ITEM_BONE,
                     count: bones,
                     durability: 0,
@@ -305,6 +307,7 @@ fn bone_thrower_rolls_and_batch_follow_horizon_ranges() {
             }
             if arrows > 0 {
                 expected.push(ItemStack {
+                    components: None,
                     item: ITEM_ARROW,
                     count: arrows,
                     durability: 0,
@@ -312,6 +315,7 @@ fn bone_thrower_rolls_and_batch_follow_horizon_ranges() {
             }
             if bow {
                 expected.push(ItemStack {
+                    components: None,
                     item: ITEM_BOW,
                     count: 1,
                     durability: domain::durability_max(ITEM_BOW).expect("bow durability"),
@@ -341,6 +345,7 @@ fn nightwalker_batch_drops_zero_to_two_rotten_flesh() {
             assert_eq!(
                 batch,
                 vec![ItemStack {
+                    components: None,
                     item: ITEM_ROTTEN_FLESH,
                     count,
                     durability: 0,
@@ -369,6 +374,7 @@ fn nightwalker_player_kill_rarely_drops_potato_or_carrot() {
             Some(ITEM_POTATO) => {
                 potatoes += 1;
                 assert!(player_kill.contains(&ItemStack {
+                    components: None,
                     item: ITEM_POTATO,
                     count: 1,
                     durability: 0,
@@ -377,6 +383,7 @@ fn nightwalker_player_kill_rarely_drops_potato_or_carrot() {
             Some(ITEM_CARROT) => {
                 carrots += 1;
                 assert!(player_kill.contains(&ItemStack {
+                    components: None,
                     item: ITEM_CARROT,
                     count: 1,
                     durability: 0,

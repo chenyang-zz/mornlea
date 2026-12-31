@@ -76,6 +76,7 @@ fn stack(item: u16, count: u8) -> ItemStack {
         item,
         count,
         durability: domain::durability_max(item).unwrap_or(0),
+        components: None,
     }
 }
 
@@ -114,9 +115,15 @@ fn make_chunk_with_biome(cells: &[(BlockPos, u16)], biome: BiomeId) -> Chunk {
     Chunk {
         sections,
         biomes: storage::uniform_biome_sections(biome.get()),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        furnaces: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        chests: std::iter::repeat_with(|| Default::default())
+            .take(16)
+            .collect(),
     }
 }
 
@@ -215,7 +222,7 @@ fn player_actor(
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
-        armor: [ItemStack::default(); 4],
+        armor: std::array::from_fn(|_| ItemStack::default()),
     };
     ActorRecord::try_new(
         ActorKey::Player(session),
@@ -267,6 +274,7 @@ fn player_runtime(session: SessionKey, controls: Option<PlayerControl>) -> Actor
             respawn: None,
             workbench: None,
         },
+        item_cooldowns: Default::default(),
     }
 }
 
@@ -345,7 +353,7 @@ fn craft_grid(cells_3x3: [u16; 9], size: CraftingSize) -> Option<ItemStack> {
     })
     .expect("envelope");
     let _ = menu::admit_click(&mut ctx, &envelope);
-    let out = ctx.read().inventory(actor).expect("inv").slots[8];
+    let out = ctx.read().inventory(actor).expect("inv").slots[8].clone();
     (out.item != ITEM_NONE && out.count > 0).then_some(out)
 }
 
@@ -408,13 +416,14 @@ fn flint_and_steel_crafting_and_slash_commands() {
         item: ITEM_FLINT_AND_STEEL,
         count: 1,
         durability: 64,
+        components: None,
     };
     assert_eq!(
         craft_grid(
             [ITEM_IRON_INGOT, ITEM_FLINT, 0, 0, 0, 0, 0, 0, 0],
             CraftingSize::Personal,
         ),
-        Some(expected),
+        Some(expected.clone()),
         "2x2 personal grid must craft flint and steel"
     );
     assert_eq!(
@@ -422,7 +431,7 @@ fn flint_and_steel_crafting_and_slash_commands() {
             [0, ITEM_FLINT, 0, ITEM_IRON_INGOT, 0, 0, 0, 0, 0],
             CraftingSize::Personal,
         ),
-        Some(expected),
+        Some(expected.clone()),
         "2x2 personal grid must accept shapeless diagonal placement"
     );
     assert_eq!(
@@ -430,7 +439,7 @@ fn flint_and_steel_crafting_and_slash_commands() {
             [ITEM_FLINT, 0, 0, 0, 0, 0, 0, 0, ITEM_IRON_INGOT],
             CraftingSize::Workbench,
         ),
-        Some(expected),
+        Some(expected.clone()),
         "3x3 workbench grid must accept any shapeless pair"
     );
 
@@ -466,7 +475,7 @@ fn flint_and_steel_crafting_and_slash_commands() {
             .expect("submit give");
     }
     state.advance_tick_full().expect("tick");
-    let inv = state.residents().inventories[&ActorKey::Player(session)];
+    let inv = &state.residents().inventories[&ActorKey::Player(session)];
     assert_eq!(inv.slots[0], expected);
     assert_eq!(inv.slots[1], stack(ITEM_NETHERRACK, 8));
 
@@ -499,7 +508,7 @@ fn flint_and_steel_crafting_and_slash_commands() {
     )))
     .expect("actor");
     let mut bare_inv = InventoryRecord::empty();
-    ctx.preload_inventory(actor, bare_inv);
+    ctx.preload_inventory(actor, bare_inv.clone());
     let bare_mine = resolve_mine(actor, &control_with(mine_look, true, false), &ctx.read())
         .expect("mine")
         .expect("resolved");
@@ -513,7 +522,7 @@ fn flint_and_steel_crafting_and_slash_commands() {
 
     set_block(&mut ctx, OVERWORLD, placed_pos, NETHERRACK);
     bare_inv.slots[0] = stack(ITEM_STONE_PICKAXE, 1);
-    ctx.preload_inventory(actor, bare_inv);
+    ctx.preload_inventory(actor, bare_inv.clone());
     let pick_mine = resolve_mine(actor, &control_with(mine_look, true, false), &ctx.read())
         .expect("mine")
         .expect("resolved");
@@ -669,11 +678,12 @@ fn flint_and_steel_lights_fire_soul_fire_and_campfires_with_durability_wear() {
         59
     );
 
-    let mut last_use_inv = *ctx.read().inventory(actor).expect("inv");
+    let mut last_use_inv = ctx.read().inventory(actor).expect("inv").clone();
     last_use_inv.slots[0] = ItemStack {
         item: ITEM_FLINT_AND_STEEL,
         count: 1,
         durability: 1,
+        components: None,
     };
     ctx.preload_inventory(actor, last_use_inv);
     place_at(&mut ctx, [4.5, 64.0, 4.5], [4.5, 64.0, 2.5], false).expect("final flint use");

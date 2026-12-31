@@ -77,6 +77,7 @@ fn companion_actor(id: CompanionId) -> ActorRecord {
 
 fn companion_runtime(id: CompanionId) -> ActorRuntime {
     ActorRuntime {
+        item_cooldowns: domain::ItemCooldowns::default(),
         drag: None,
         key: ActorKey::Companion(id),
         controls: None,

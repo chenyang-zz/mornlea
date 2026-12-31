@@ -30,20 +30,52 @@ fn logical_payload_len(chunk: &Chunk) -> StorageResult<usize> {
             ));
         }
     }
-    total = total
-        .checked_add(
-            DROPS_PER_CHUNK
-                .checked_mul(DROP_SLOT_WITH_DURABILITY_LEN)
-                .ok_or_else(|| corrupt("logical payload length", "overflow"))?,
-        )
-        .and_then(|n| n.checked_add(FURNACES_PER_CHUNK.checked_mul(FURNACE_SLOT_LEN)?))
-        .and_then(|n| n.checked_add(CHESTS_PER_CHUNK.checked_mul(CHEST_SLOT_LEN)?))
-        .ok_or_else(|| corrupt("logical payload length", "overflow"))?;
-    if total > MAX_DECODED_CHUNK {
-        return Err(corrupt(
-            "decoded chunk",
-            format!("{total} exceeds limit {MAX_DECODED_CHUNK}"),
-        ));
+    for (index, drop) in chunk.drops.iter().enumerate() {
+        let stack_len = stack_encoded_len(&drop.stack)?;
+        total = total
+            .checked_add(DROP_SLOT_FIXED_LEN)
+            .and_then(|n| n.checked_add(stack_len))
+            .ok_or_else(|| corrupt("logical payload length", "overflow"))?;
+        if total > MAX_DECODED_CHUNK {
+            return Err(corrupt(
+                "decoded chunk",
+                format!("{total} exceeds limit {MAX_DECODED_CHUNK} at drop slot {index}"),
+            ));
+        }
+    }
+    for (index, furnace) in chunk.furnaces.iter().enumerate() {
+        let mut slot_len = FURNACE_SLOT_FIXED_LEN;
+        for stack in [&furnace.input, &furnace.fuel, &furnace.output] {
+            slot_len = slot_len
+                .checked_add(stack_encoded_len(stack)?)
+                .ok_or_else(|| corrupt("logical payload length", "overflow"))?;
+        }
+        total = total
+            .checked_add(slot_len)
+            .ok_or_else(|| corrupt("logical payload length", "overflow"))?;
+        if total > MAX_DECODED_CHUNK {
+            return Err(corrupt(
+                "decoded chunk",
+                format!("{total} exceeds limit {MAX_DECODED_CHUNK} at furnace slot {index}"),
+            ));
+        }
+    }
+    for (index, chest) in chunk.chests.iter().enumerate() {
+        let mut slot_len = CHEST_SLOT_FIXED_LEN;
+        for stack in &chest.items {
+            slot_len = slot_len
+                .checked_add(stack_encoded_len(stack)?)
+                .ok_or_else(|| corrupt("logical payload length", "overflow"))?;
+        }
+        total = total
+            .checked_add(slot_len)
+            .ok_or_else(|| corrupt("logical payload length", "overflow"))?;
+        if total > MAX_DECODED_CHUNK {
+            return Err(corrupt(
+                "decoded chunk",
+                format!("{total} exceeds limit {MAX_DECODED_CHUNK} at chest slot {index}"),
+            ));
+        }
     }
     Ok(total)
 }
@@ -54,11 +86,11 @@ const BIOME_SINGLE_WIRE_LEN: usize = 2;
 
 const BIOME_DENSE_WIRE_LEN: usize = 1 + BIOMES_PER_SECTION;
 
-const DROP_SLOT_WITH_DURABILITY_LEN: usize = 19;
+const DROP_SLOT_FIXED_LEN: usize = 14;
 
-const FURNACE_SLOT_LEN: usize = 29;
+const FURNACE_SLOT_FIXED_LEN: usize = 14;
 
-const CHEST_SLOT_LEN: usize = 144;
+const CHEST_SLOT_FIXED_LEN: usize = 9;
 
 fn biome_section_wire_len(biome: &BiomeSnapshot) -> usize {
     match biome {

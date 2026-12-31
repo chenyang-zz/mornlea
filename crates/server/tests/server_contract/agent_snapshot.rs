@@ -153,15 +153,17 @@ fn fixture_terrain() -> SnapshotTerrain {
 }
 
 fn fixture_snapshot(source_tick: u64) -> PlanningSnapshot {
-    let mut inventory = [ItemStack {
+    let mut inventory = std::array::from_fn(|_| ItemStack {
         item: 0,
         count: 0,
         durability: 0,
-    }; 36];
+        components: None,
+    });
     inventory[0] = ItemStack {
         item: 21,
         count: 3,
         durability: 0,
+        components: None,
     };
     PlanningSnapshot::try_new(PlanningSnapshotParts {
         source_tick,

@@ -375,11 +375,16 @@ fn compound_rejects_partial() {
     );
     let actor = ActorKey::Player(session);
     let original = InventoryRecord::empty();
-    context.preload_inventory(actor, original);
-    let first = InventoryPatch::try_new(actor, original, original.with_selected(slot(1))).unwrap();
+    context.preload_inventory(actor, original.clone());
+    let first = InventoryPatch::try_new(
+        actor,
+        original.clone(),
+        original.clone().with_selected(slot(1)),
+    )
+    .unwrap();
     let stale = InventoryPatch::try_new(
         actor,
-        original.with_selected(slot(2)),
+        original.clone().with_selected(slot(2)),
         original.with_selected(slot(3)),
     )
     .unwrap();
@@ -403,14 +408,15 @@ fn compound_projectile_insert_is_atomic() {
     );
     let actor = ActorKey::Player(session);
     let original = InventoryRecord::empty();
-    context.preload_inventory(actor, original);
+    context.preload_inventory(actor, original.clone());
     for index in 1..MAX_PROJECTILE_RECORDS {
         context
             .stage(insert_projectile(projectile(index as u64, actor)))
             .unwrap();
     }
     assert_eq!(context.projectile_len(), MAX_PROJECTILE_RECORDS - 1);
-    let patch = InventoryPatch::try_new(actor, original, original.with_selected(slot(1))).unwrap();
+    let patch =
+        InventoryPatch::try_new(actor, original.clone(), original.with_selected(slot(1))).unwrap();
     let rejected = context.stage(RuleEffect::Compound(vec![
         RuleEffect::Inventory(patch),
         insert_projectile(projectile(1_000, actor)),
@@ -1014,7 +1020,7 @@ fn planning_snapshot(tag: u8) -> PlanningSnapshot {
             position,
             look,
             task_status: SnapshotTaskStatusText::idle(),
-            inventory: [ItemStack::default(); 36],
+            inventory: std::array::from_fn(|_| ItemStack::default()),
         },
         online_players: Vec::new(),
         chunk_revisions: Vec::new(),
@@ -1167,7 +1173,7 @@ fn projectile_compound_capacity_and_rollback() {
     );
     let mut ctx = TickContext::harness(&mut endpoint.authority, TickBudget::full());
     let inventory = InventoryRecord::empty();
-    ctx.preload_inventory(actor, inventory);
+    ctx.preload_inventory(actor, inventory.clone());
     for id in 1..=128 {
         ctx.stage(insert_projectile(projectile(id, actor))).unwrap();
     }
@@ -1194,7 +1200,12 @@ fn projectile_compound_capacity_and_rollback() {
     );
     let result = ctx.stage(RuleEffect::Compound(vec![
         RuleEffect::Inventory(
-            InventoryPatch::try_new(actor, inventory, inventory.with_selected(slot(1))).unwrap(),
+            InventoryPatch::try_new(
+                actor,
+                inventory.clone(),
+                inventory.clone().with_selected(slot(1)),
+            )
+            .unwrap(),
         ),
         RuleEffect::Projectile {
             before: Some(projectile(2, actor)),
@@ -1253,6 +1264,7 @@ fn projectile_fixture_initialization() {
             respawn: None,
             workbench: None,
         },
+        item_cooldowns: Default::default(),
     };
     let mut initial = TickContext::harness(&mut endpoint.authority, TickBudget::full())
         .snapshot_state(projectile_world());

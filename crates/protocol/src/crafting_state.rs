@@ -3,14 +3,13 @@ use crate::bytes::publish_packet;
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 use crate::item_stack::{self, ItemStack};
+use crate::login::MAX_SMALL_PAYLOAD_BYTES;
 const CRAFTING_GRID_SLOTS: usize = 9;
 const CRAFTING_GRID_SLOTS_USIZE: usize = CRAFTING_GRID_SLOTS;
 
 pub const CRAFTING_GRID_SIZE_PERSONAL: u8 = 2;
 
 pub const CRAFTING_GRID_SIZE_WORKBENCH: u8 = 3;
-
-const CRAFTING_STATE_WIRE_BYTES: usize = 1 + (CRAFTING_GRID_SLOTS_USIZE + 1) * 5;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CraftingState {
@@ -57,7 +56,16 @@ impl CraftingState {
 
     pub fn encoded_len(&self) -> Result<usize, ProtocolError> {
         self.valid()?;
-        Ok(CRAFTING_STATE_WIRE_BYTES)
+        let mut length = 1usize;
+        for stack in self.slots.iter().chain(std::iter::once(&self.output)) {
+            length = length
+                .checked_add(item_stack::encoded_len(stack)?)
+                .ok_or(ProtocolError::Allocation)?;
+        }
+        if length > MAX_SMALL_PAYLOAD_BYTES {
+            return Err(ProtocolError::Allocation);
+        }
+        Ok(length)
     }
 
     pub fn encode_into(&self, dst: &mut [u8]) -> Result<usize, ProtocolError> {
@@ -65,9 +73,9 @@ impl CraftingState {
         publish_packet(length, dst, |writer: &mut SliceWriter<'_>| {
             writer.u8(self.size);
             for stack in &self.slots {
-                item_stack::write_into(*stack, writer);
+                item_stack::write_into(stack, writer);
             }
-            item_stack::write_into(self.output, writer);
+            item_stack::write_into(&self.output, writer);
         })
     }
 

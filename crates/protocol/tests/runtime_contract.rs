@@ -1730,8 +1730,8 @@ fn chest_state_rejects_wrong_reference_and_malformed_payload() {
         generation: 11,
     };
     let items = [protocol::ItemStack::EMPTY; protocol::CHEST_SLOTS];
-    assert!(protocol::ChestState::new(furnace, items).is_err());
-    assert!(protocol::ChestState::new(protocol::ContainerRef::NONE, items).is_err());
+    assert!(protocol::ChestState::new(furnace, items.clone()).is_err());
+    assert!(protocol::ChestState::new(protocol::ContainerRef::NONE, items.clone()).is_err());
     let chest = protocol::ContainerRef {
         dimension: 0,
         chunk_x: 5,
@@ -1951,14 +1951,16 @@ fn crafting_state_round_trip_preserves_golden_bytes() {
 fn crafting_state_rejects_unknown_size_residue_and_malformed_payload() {
     let empty = [protocol::ItemStack::EMPTY; 9];
     for size in [0u8, 1, 4, 255] {
-        assert!(protocol::CraftingState::new(size, empty, protocol::ItemStack::EMPTY).is_err());
+        assert!(
+            protocol::CraftingState::new(size, empty.clone(), protocol::ItemStack::EMPTY).is_err()
+        );
     }
     let mut personal = empty;
     personal[0] = protocol::ItemStack::try_new(1, 1, 0).expect("stone");
     assert!(
         protocol::CraftingState::new(
             protocol::CRAFTING_GRID_SIZE_PERSONAL,
-            personal,
+            personal.clone(),
             protocol::ItemStack::EMPTY
         )
         .is_ok()
@@ -1967,7 +1969,7 @@ fn crafting_state_rejects_unknown_size_residue_and_malformed_payload() {
     assert!(
         protocol::CraftingState::new(
             protocol::CRAFTING_GRID_SIZE_PERSONAL,
-            personal,
+            personal.clone(),
             protocol::ItemStack::EMPTY
         )
         .is_err()
@@ -2035,16 +2037,33 @@ fn inventory_state_rejects_unknown_selected_and_malformed_payload() {
     let empty_armor = [protocol::ItemStack::EMPTY; 4];
     let empty_carried = protocol::ItemStack::EMPTY;
     assert_eq!(
-        protocol::InventoryState::new(9, empty_hotbar, empty_backpack, empty_armor, empty_carried),
+        protocol::InventoryState::new(
+            9,
+            empty_hotbar.clone(),
+            empty_backpack.clone(),
+            empty_armor.clone(),
+            empty_carried.clone(),
+        ),
         Err(protocol::ProtocolError::InvalidRange)
     );
     assert!(
-        protocol::InventoryState::new(8, empty_hotbar, empty_backpack, empty_armor, empty_carried)
-            .is_ok()
+        protocol::InventoryState::new(
+            8,
+            empty_hotbar.clone(),
+            empty_backpack.clone(),
+            empty_armor.clone(),
+            empty_carried.clone(),
+        )
+        .is_ok()
     );
-    let state =
-        protocol::InventoryState::new(0, empty_hotbar, empty_backpack, empty_armor, empty_carried)
-            .expect("state");
+    let state = protocol::InventoryState::new(
+        0,
+        empty_hotbar.clone(),
+        empty_backpack.clone(),
+        empty_armor.clone(),
+        empty_carried.clone(),
+    )
+    .expect("state");
     let payload = state.encode().expect("encode");
     assert!(protocol::InventoryState::decode(&payload[..payload.len() - 1]).is_err());
     let mut trailing = payload.clone();
@@ -2780,6 +2799,7 @@ fn item_drop_upserts_round_trip_preserves_batch_bytes() {
                 item: protocol::ITEM_STONE,
                 count: 5,
                 durability: 0,
+                components: None,
             },
             protocol::ItemDrop {
                 id: protocol::DropId::try_new(0, domain::ChunkPos::new(0, 0), 2, 1)
@@ -2788,6 +2808,7 @@ fn item_drop_upserts_round_trip_preserves_batch_bytes() {
                 item: protocol::ITEM_COAL,
                 count: 10,
                 durability: 0,
+                components: None,
             },
         ],
     )
@@ -2821,6 +2842,7 @@ fn item_drop_upserts_rejects_invalid_records_and_malformed_payload() {
         item: protocol::ITEM_STONE,
         count: 5,
         durability: 0,
+        components: None,
     };
 
     assert!(
@@ -2833,18 +2855,24 @@ fn item_drop_upserts_rejects_invalid_records_and_malformed_payload() {
     );
     let bad_block_index = protocol::ItemDrop {
         block_index: 98304,
-        ..drop
+        ..drop.clone()
     };
     let unregistered_item = protocol::ItemDrop {
         item: protocol::ITEM_ID_MAX,
-        ..drop
+        ..drop.clone()
     };
-    let zero_count = protocol::ItemDrop { count: 0, ..drop };
-    let over_count = protocol::ItemDrop { count: 65, ..drop };
+    let zero_count = protocol::ItemDrop {
+        count: 0,
+        ..drop.clone()
+    };
+    let over_count = protocol::ItemDrop {
+        count: 65,
+        ..drop.clone()
+    };
     let bad_durability = protocol::ItemDrop {
         item: protocol::ITEM_STONE_PICKAXE,
         durability: 200,
-        ..drop
+        ..drop.clone()
     };
     for bad in [
         bad_block_index,
@@ -2860,15 +2888,15 @@ fn item_drop_upserts_rejects_invalid_records_and_malformed_payload() {
     }
     assert!(protocol::ItemDropUpserts::new(1, Vec::new()).is_err());
     assert!(
-        protocol::ItemDropUpserts::new(1, vec![drop, drop]).is_err(),
+        protocol::ItemDropUpserts::new(1, vec![drop.clone(), drop.clone()]).is_err(),
         "accepted duplicate item drop identities"
     );
     let later = protocol::ItemDrop {
         id: protocol::DropId::try_new(0, domain::ChunkPos::new(0, 0), 2, 1).expect("drop id"),
-        ..drop
+        ..drop.clone()
     };
     assert!(
-        protocol::ItemDropUpserts::new(1, vec![later, drop]).is_err(),
+        protocol::ItemDropUpserts::new(1, vec![later, drop.clone()]).is_err(),
         "accepted descending item drop identities"
     );
 

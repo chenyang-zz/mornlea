@@ -123,7 +123,7 @@ pub(super) fn freeze_with_limits(
                     invariant: "combat player inventory",
                 })?;
                 let slot = usize::from(inventory.selected.get());
-                let held = inventory.slots[slot];
+                let held = inventory.slots[slot].clone();
                 let primary = runtime
                     .controls
                     .is_some_and(|control| control.actions().primary);

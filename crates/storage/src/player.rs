@@ -2,6 +2,7 @@ use crate::bytes::{ByteReader, SliceWriter};
 use crate::crc32c::crc32c_join;
 use crate::error::{StorageError, StorageResult, corrupt};
 use crate::identity::PlayerId;
+use crate::items::codec::{decode_stack, stack_encoded_len, write_stack_slice};
 use crate::items::{BACKPACK_SLOTS, HOTBAR_SLOTS, Inventory, ItemStack};
 
 mod validation;
@@ -14,24 +15,18 @@ pub const MAX_PAYLOAD: usize = 1 << 20;
 
 const CRC_OFFSET: usize = ENVELOPE_LENGTH - 4;
 const STACK_BYTES: usize = 5;
-const HOTBAR_BYTES: usize = 1 + HOTBAR_SLOTS * STACK_BYTES;
-const BACKPACK_BYTES: usize = BACKPACK_SLOTS * STACK_BYTES;
 const HEALTH_BYTES: usize = 4;
 const HUNGER_BYTES: usize = 1 + 4 + 4;
 const RESPAWN_BYTES: usize = 1 + 12 + 4;
-const ARMOR_BYTES: usize = 4 * STACK_BYTES;
-
-const MAGIC: [u8; 4] = *b"MCPL";
-const FIXED_WITHOUT_NAME_AND_SAFE: usize = 4
-    + 16
-    + 8
-    + 1
-    + HOTBAR_BYTES
-    + BACKPACK_BYTES
+const MIN_TAIL_LENGTH: usize = 1
+    + (HOTBAR_SLOTS + BACKPACK_SLOTS + 4) * STACK_BYTES
     + HEALTH_BYTES
     + HUNGER_BYTES
-    + RESPAWN_BYTES
-    + ARMOR_BYTES;
+    + RESPAWN_BYTES;
+
+const MAGIC: [u8; 4] = *b"MCPL";
+const FIXED_WITHOUT_NAME_SAFE_AND_STACKS: usize =
+    4 + 16 + 8 + 1 + 1 + HEALTH_BYTES + HUNGER_BYTES + RESPAWN_BYTES;
 const MAX_HEALTH: f32 = 20.0;
 const MAX_HUNGER: u8 = 20;
 const MAX_EXHAUSTION: f32 = 40.0;
@@ -182,12 +177,24 @@ pub fn decode(want_id: PlayerId, data: &[u8]) -> StorageResult<PlayerSave> {
 
 fn payload_len(save: &PlayerSave) -> StorageResult<usize> {
     let name_len = save.display_name.len();
-    let mut len = FIXED_WITHOUT_NAME_AND_SAFE
+    let mut len = FIXED_WITHOUT_NAME_SAFE_AND_STACKS
         .checked_add(name_len)
         .ok_or_else(|| corrupt("player payload", "length overflows"))?;
     if save.safe.is_some() {
         len = len
             .checked_add(16)
+            .ok_or_else(|| corrupt("player payload", "length overflows"))?;
+    }
+    for stack in save
+        .inventory
+        .hotbar
+        .slots
+        .iter()
+        .chain(save.inventory.backpack.iter())
+        .chain(save.armor.iter())
+    {
+        len = len
+            .checked_add(stack_encoded_len(stack)?)
             .ok_or_else(|| corrupt("player payload", "length overflows"))?;
     }
     Ok(len)
@@ -209,7 +216,7 @@ fn write_payload(writer: &mut SliceWriter<'_>, save: &PlayerSave) {
     }
     write_hotbar(writer, &save.inventory.hotbar);
     for stack in &save.inventory.backpack {
-        write_stack(writer, stack);
+        write_stack_slice(writer, stack);
     }
     writer.f32(save.health);
     writer.u8(save.hunger);
@@ -225,7 +232,7 @@ fn write_payload(writer: &mut SliceWriter<'_>, save: &PlayerSave) {
         writer.u32(save.respawn_dimension as u32);
     }
     for stack in &save.armor {
-        write_stack(writer, stack);
+        write_stack_slice(writer, stack);
     }
 }
 
@@ -239,14 +246,8 @@ fn write_location(writer: &mut SliceWriter<'_>, location: &PlayerLocation) {
 fn write_hotbar(writer: &mut SliceWriter<'_>, hotbar: &crate::items::Hotbar) {
     writer.u8(hotbar.selected);
     for stack in &hotbar.slots {
-        write_stack(writer, stack);
+        write_stack_slice(writer, stack);
     }
-}
-
-fn write_stack(writer: &mut SliceWriter<'_>, stack: &ItemStack) {
-    writer.u16(stack.item);
-    writer.u8(stack.count);
-    writer.u16(stack.durability);
 }
 
 fn decode_payload(player_id: PlayerId, revision: u64, data: &[u8]) -> StorageResult<PlayerSave> {
@@ -258,9 +259,7 @@ fn decode_payload(player_id: PlayerId, revision: u64, data: &[u8]) -> StorageRes
         return Err(corrupt("player name length", "does not match payload"));
     }
     let name_end = 4 + name_length;
-    let tail_length =
-        HOTBAR_BYTES + BACKPACK_BYTES + HEALTH_BYTES + HUNGER_BYTES + RESPAWN_BYTES + ARMOR_BYTES;
-    if data.len().saturating_sub(name_end) < 16 + 8 + 1 + tail_length {
+    if data.len().saturating_sub(name_end) < 16 + 8 + 1 + MIN_TAIL_LENGTH {
         return Err(corrupt(
             "player payload",
             "shorter than the fixed payload fields",
@@ -272,11 +271,11 @@ fn decode_payload(player_id: PlayerId, revision: u64, data: &[u8]) -> StorageRes
         1 => 16,
         other => return Err(corrupt("player safe flag", format!("invalid flag {other}"))),
     };
-    let expected_length = name_end + 16 + 8 + 1 + safe_length + tail_length;
-    if data.len() != expected_length {
+    let min_expected_length = name_end + 16 + 8 + 1 + safe_length + MIN_TAIL_LENGTH;
+    if data.len() < min_expected_length {
         return Err(corrupt(
             "player payload length",
-            format!("{}, want {expected_length}", data.len()),
+            format!("{}, want at least {min_expected_length}", data.len()),
         ));
     }
     let display_name = String::from_utf8(
@@ -321,7 +320,7 @@ fn decode_payload(player_id: PlayerId, revision: u64, data: &[u8]) -> StorageRes
         respawn_present: false,
         respawn_position: [0.; 3],
         respawn_dimension: 0,
-        armor: [ItemStack::default(); 4],
+        armor: [ItemStack::EMPTY; 4],
     };
     dto.inventory.hotbar.selected = reader
         .u8()
@@ -396,23 +395,6 @@ fn decode_location(reader: &mut ByteReader<'_>) -> Result<PlayerLocation, String
     Ok(PlayerLocation {
         dimension,
         position,
-    })
-}
-
-fn decode_stack(reader: &mut ByteReader<'_>) -> Result<ItemStack, String> {
-    let item = reader
-        .u16()
-        .map_err(|detail| format!("player item: {detail}"))?;
-    let count = reader
-        .u8()
-        .map_err(|detail| format!("player count: {detail}"))?;
-    let durability = reader
-        .u16()
-        .map_err(|detail| format!("player durability: {detail}"))?;
-    Ok(ItemStack {
-        item,
-        count,
-        durability,
     })
 }
 

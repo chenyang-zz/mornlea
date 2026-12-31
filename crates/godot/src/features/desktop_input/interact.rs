@@ -46,7 +46,7 @@ impl From<CrosshairTarget> for InteractionTarget {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct SecondaryUseContext {
     pub look: LookAngles,
     pub sneaking: bool,
@@ -85,7 +85,7 @@ pub(crate) const fn is_edible_food(item_id: u16) -> bool {
     )
 }
 
-pub(crate) fn can_eat_stack(stack: ItemStack, hunger: u8) -> bool {
+pub(crate) fn can_eat_stack(stack: &ItemStack, hunger: u8) -> bool {
     stack.count() > 0 && is_edible_food(stack.item()) && hunger < MAX_HUNGER
 }
 
@@ -194,7 +194,7 @@ pub(crate) fn resolve_secondary_use(ctx: &SecondaryUseContext) -> SecondaryUseOu
                 domain::blocks::block_id(block_id),
                 Some(BlockId::OakFenceGate | BlockId::OakTrapdoor)
             )
-            || super::survival::should_toggle_survival_block(block_id, ctx.selected_stack)
+            || super::survival::should_toggle_survival_block(block_id, &ctx.selected_stack)
         {
             return SecondaryUseOutcome::Intent(ClientIntent::ToggleDoor(ctx.look));
         }
@@ -237,7 +237,7 @@ pub(crate) fn resolve_secondary_use(ctx: &SecondaryUseContext) -> SecondaryUseOu
     if armor_slot_for_item(held_item).is_some() {
         return SecondaryUseOutcome::Intent(ClientIntent::EquipArmor);
     }
-    if can_eat_stack(ctx.selected_stack, ctx.hunger) {
+    if can_eat_stack(&ctx.selected_stack, ctx.hunger) {
         return SecondaryUseOutcome::StartEating;
     }
     SecondaryUseOutcome::Pass
@@ -286,7 +286,7 @@ impl SecondaryUseTracker {
     pub(crate) fn observe_inventory(&mut self, slot: u8, stack: ItemStack) {
         self.selected_slot = slot;
         self.selected_stack = stack;
-        if !can_eat_stack(self.selected_stack, self.hunger) {
+        if !can_eat_stack(&self.selected_stack, self.hunger) {
             self.using_eat = false;
         }
     }
@@ -299,7 +299,7 @@ impl SecondaryUseTracker {
 
     pub(crate) fn observe_hunger(&mut self, hunger: u8) {
         self.hunger = hunger;
-        if !can_eat_stack(self.selected_stack, self.hunger) {
+        if !can_eat_stack(&self.selected_stack, self.hunger) {
             self.using_eat = false;
         }
     }
@@ -322,7 +322,7 @@ impl SecondaryUseTracker {
         }
         if self.using_eat {
             self.queued_clicks = 0;
-            if !secondary_down || !can_eat_stack(self.selected_stack, self.hunger) {
+            if !secondary_down || !can_eat_stack(&self.selected_stack, self.hunger) {
                 self.using_eat = false;
             }
             return None;
@@ -343,7 +343,7 @@ impl SecondaryUseTracker {
             look,
             sneaking,
             selected_slot: self.selected_slot,
-            selected_stack: self.selected_stack,
+            selected_stack: self.selected_stack.clone(),
             hunger: self.hunger,
             target: query_target(look),
         };

@@ -160,15 +160,15 @@ pub fn advance(ctx: &mut TickContext<'_>, active: &[ChunkKey]) -> Result<PhaseRe
                 }
                 let actor = ActorKey::Player(session);
                 let before = match ctx.read().inventory(actor) {
-                    Some(record) => *record,
+                    Some(record) => record.clone(),
                     None => continue,
                 };
-                let (slots, remainder) = add_stack(&before.slots, aged.stack);
+                let (slots, remainder) = add_stack(&before.slots, aged.stack.clone());
                 let taken = aged.stack.count - remainder.count;
                 if taken == 0 || !can_repack(&slots, &before.crafting) {
                     continue;
                 }
-                let mut after = before;
+                let mut after = before.clone();
                 after.slots = slots;
                 let patch = InventoryPatch::try_new(actor, before, after)
                     .map_err(|_| ServerError::InvalidInput { field: "drop_step" })?;
@@ -416,22 +416,23 @@ fn settle_owned(
     {
         return Err(PlayerDropFailure::Refused(RejectReason::PlayerNotReady));
     }
-    let before = *view
+    let before = view
         .inventory(actor)
         .ok_or(PlayerDropFailure::Trusted(RuleReject::Wire(
             RejectReason::PlayerNotReady,
-        )))?;
-    let mut after = before;
+        )))?
+        .clone();
+    let mut after = before.clone();
     let source = match envelope.command() {
         Command::DropSelectedItem => {
             let slot = usize::from(before.selected.get());
-            let mut source = before.slots[slot];
+            let mut source = before.slots[slot].clone();
             if source.count == 0 {
                 return Err(PlayerDropFailure::Refused(RejectReason::InvalidSlot));
             }
             after.slots[slot].count -= 1;
             if after.slots[slot].count == 0 {
-                after.slots[slot] = ItemStack::default();
+                after.slots[slot] = ItemStack::EMPTY;
             }
             source.count = 1;
             source

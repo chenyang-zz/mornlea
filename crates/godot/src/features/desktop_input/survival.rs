@@ -10,7 +10,7 @@ use domain::items::{
 };
 use domain::mining::{compost_chance_percent, is_intact_shovel};
 
-pub(super) fn should_toggle_survival_block(block_id: u16, selected_stack: ItemStack) -> bool {
+pub(super) fn should_toggle_survival_block(block_id: u16, selected_stack: &ItemStack) -> bool {
     let Some(state) = state_of(block_id) else {
         return false;
     };

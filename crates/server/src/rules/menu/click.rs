@@ -104,7 +104,7 @@ impl MenuSession {
             let Some(output) = self.current_craft_output() else {
                 return;
             };
-            let carried = self.inventory.carried;
+            let carried = self.inventory.carried.clone();
             if carried.item == ITEM_NONE {
                 if let Some(taken) = self.consume_craft_once() {
                     self.inventory.carried = taken;
@@ -112,7 +112,7 @@ impl MenuSession {
                 return;
             }
             let max = item_stack_limit(carried.item).unwrap_or(0);
-            if same_stack_kind(carried, output)
+            if same_stack_kind(&carried, &output)
                 && carried.count.saturating_add(output.count) <= max
                 && let Some(taken) = self.consume_craft_once()
             {
@@ -121,14 +121,14 @@ impl MenuSession {
             return;
         }
         let clicked = self.get(slot);
-        let carried = self.inventory.carried;
+        let carried = self.inventory.carried.clone();
         match (clicked.item == ITEM_NONE, carried.item == ITEM_NONE) {
             (true, true) => {}
             (true, false) => {
-                if !self.may_place(slot, carried) {
+                if !self.may_place(slot, &carried) {
                     return;
                 }
-                let max = self.slot_max(slot, carried);
+                let max = self.slot_max(slot, &carried);
                 let want = if primary { carried.count } else { 1 };
                 let placed = split_stack(&mut self.inventory.carried, want.min(max));
                 self.set(slot, placed);
@@ -145,9 +145,9 @@ impl MenuSession {
                 self.inventory.carried = taken;
             }
             (false, false) => {
-                if !self.may_place(slot, carried) {
+                if !self.may_place(slot, &carried) {
                     let max = item_stack_limit(carried.item).unwrap_or(0);
-                    if same_stack_kind(clicked, carried) && carried.count < max {
+                    if same_stack_kind(&clicked, &carried) && carried.count < max {
                         let mut source = clicked;
                         let moved = split_stack(&mut source, max - carried.count);
                         self.set(slot, source);
@@ -155,8 +155,8 @@ impl MenuSession {
                     }
                     return;
                 }
-                if same_stack_kind(clicked, carried) {
-                    let max = self.slot_max(slot, carried);
+                if same_stack_kind(&clicked, &carried) {
+                    let max = self.slot_max(slot, &carried);
                     let want = if primary { carried.count } else { 1 };
                     let room = max.saturating_sub(clicked.count);
                     let moved = split_stack(&mut self.inventory.carried, want.min(room));
@@ -164,13 +164,12 @@ impl MenuSession {
                         self.set(
                             slot,
                             ItemStack {
-                                item: clicked.item,
                                 count: clicked.count + moved.count,
-                                durability: clicked.durability,
+                                ..clicked
                             },
                         );
                     }
-                } else if carried.count <= self.slot_max(slot, carried) {
+                } else if carried.count <= self.slot_max(slot, &carried) {
                     self.set(slot, carried);
                     self.inventory.carried = clicked;
                 }
@@ -187,7 +186,7 @@ impl MenuSession {
         let Some(role) = self.role(slot) else {
             return;
         };
-        let in_hotbar = self.inventory.slots[hotbar_index];
+        let in_hotbar = self.inventory.slots[hotbar_index].clone();
         if role.is_result() {
             if in_hotbar.item == ITEM_NONE
                 && let Some(taken) = self.consume_craft_once()
@@ -201,13 +200,13 @@ impl MenuSession {
             (true, true) => {}
             (true, false) => {
                 self.inventory.slots[hotbar_index] = target;
-                self.set(slot, ItemStack::default());
+                self.set(slot, ItemStack::EMPTY);
             }
             (false, true) => {
-                if !self.may_place(slot, in_hotbar) {
+                if !self.may_place(slot, &in_hotbar) {
                     return;
                 }
-                let max = self.slot_max(slot, in_hotbar);
+                let max = self.slot_max(slot, &in_hotbar);
                 let mut source = in_hotbar;
                 let take = source.count.min(max);
                 let placed = split_stack(&mut source, take);
@@ -215,8 +214,8 @@ impl MenuSession {
                 self.set(slot, placed);
             }
             (false, false) => {
-                if self.may_place(slot, in_hotbar)
-                    && in_hotbar.count <= self.slot_max(slot, in_hotbar)
+                if self.may_place(slot, &in_hotbar)
+                    && in_hotbar.count <= self.slot_max(slot, &in_hotbar)
                 {
                     self.inventory.slots[hotbar_index] = target;
                     self.set(slot, in_hotbar);
@@ -261,7 +260,7 @@ impl MenuSession {
     }
 
     fn drag_add(&mut self, slot: usize) {
-        let carried = self.inventory.carried;
+        let carried = &self.inventory.carried;
         let Some(state) = self.drag else {
             return;
         };
@@ -299,7 +298,7 @@ impl MenuSession {
             self.pickup(slot, primary);
             return Ok(());
         }
-        let carried = self.inventory.carried;
+        let carried = self.inventory.carried.clone();
         let carried_max = item_stack_limit(carried.item).unwrap_or(0);
         let place = match state.mode {
             DragMode::EvenSplit => carried.count / len as u8,
@@ -312,13 +311,13 @@ impl MenuSession {
         for &raw in &state.slots[..len] {
             let slot = usize::from(raw);
             if !self.can_drag_to(slot)
-                || !self.may_place(slot, carried)
-                || !self.quick_replace(slot, carried)
+                || !self.may_place(slot, &carried)
+                || !self.quick_replace(slot, &carried)
             {
                 continue;
             }
             let have = self.get(slot).count;
-            let max = carried_max.min(self.slot_max(slot, carried));
+            let max = carried_max.min(self.slot_max(slot, &carried));
             let next_count = have.saturating_add(place).min(max);
             let added = i32::from(next_count) - i32::from(have);
             if added <= 0 || added > remaining {
@@ -328,19 +327,17 @@ impl MenuSession {
             self.set(
                 slot,
                 ItemStack {
-                    item: carried.item,
                     count: next_count,
-                    durability: carried.durability,
+                    ..carried.clone()
                 },
             );
         }
         self.inventory.carried = if remaining <= 0 {
-            ItemStack::default()
+            ItemStack::EMPTY
         } else {
             ItemStack {
-                item: carried.item,
                 count: remaining as u8,
-                durability: carried.durability,
+                ..carried
             }
         };
         Ok(())
@@ -367,7 +364,7 @@ impl MenuSession {
                     continue;
                 }
                 let item = self.get(slot);
-                if item.item == ITEM_NONE || !same_stack_kind(item, self.inventory.carried) {
+                if item.item == ITEM_NONE || !same_stack_kind(&item, &self.inventory.carried) {
                     continue;
                 }
                 let item_max = item_stack_limit(item.item).unwrap_or(0);

@@ -110,7 +110,7 @@ fn player_actor(session: SessionKey, tag: u8, position: [f32; 3]) -> ActorRecord
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
-        armor: [ItemStack::default(); 4],
+        armor: std::array::from_fn(|_| ItemStack::default()),
     };
     ActorRecord::try_new(
         ActorKey::Player(session),
@@ -212,6 +212,7 @@ fn player_runtime(session: SessionKey) -> ActorRuntime {
             respawn: None,
             workbench: None,
         },
+        item_cooldowns: Default::default(),
     }
 }
 
@@ -237,6 +238,7 @@ fn hostile_runtime(id: u64, aux: HostileAux) -> ActorRuntime {
         bow: None,
         path: None,
         aux: ActorAux::Hostile(aux),
+        item_cooldowns: Default::default(),
     }
 }
 
@@ -253,9 +255,15 @@ fn empty_chunk() -> Chunk {
             24
         ],
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        furnaces: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        chests: std::iter::repeat_with(|| Default::default())
+            .take(16)
+            .collect(),
     }
 }
 
@@ -1326,7 +1334,8 @@ fn hostile_loot_matches_horizon_zombie_and_skeleton_tables() {
                     .expect("death settlement");
                 let view = ctx.read();
                 let drops = view.drops(key);
-                let added: Vec<ItemStack> = drops[prev_len..].iter().map(|d| d.stack).collect();
+                let added: Vec<ItemStack> =
+                    drops[prev_len..].iter().map(|d| d.stack.clone()).collect();
                 prev_len = drops.len();
                 per_kill.push(added);
             }
@@ -1466,6 +1475,7 @@ fn passive_runtime(id: u64, aux: PassiveAux) -> ActorRuntime {
         bow: None,
         path: None,
         aux: ActorAux::Passive(aux),
+        item_cooldowns: Default::default(),
     }
 }
 
@@ -1513,6 +1523,7 @@ fn wheat_inventory() -> InventoryRecord {
         item: ITEM_WHEAT,
         count: 8,
         durability: 0,
+        components: None,
     };
     inv
 }
@@ -1523,6 +1534,7 @@ fn wheat_seeds_inventory() -> InventoryRecord {
         item: ITEM_WHEAT_SEEDS,
         count: 8,
         durability: 0,
+        components: None,
     };
     inv
 }
@@ -2240,7 +2252,7 @@ fn cow_loot_drops_deterministic_one_to_three_raw_beef() {
                 (1..=2).contains(&added),
                 "each cow drops beef and optional leather, got {added} stacks"
             );
-            let beef = drops[prev_len].stack;
+            let beef = &drops[prev_len].stack;
             assert_eq!(beef.item, ITEM_RAW_BEEF);
             assert_eq!(beef.durability, 0);
             assert!(
@@ -2250,7 +2262,7 @@ fn cow_loot_drops_deterministic_one_to_three_raw_beef() {
             );
             seen_beef[usize::from(beef.count)] = true;
             let leather_count = if added == 2 {
-                let leather = drops[prev_len + 1].stack;
+                let leather = &drops[prev_len + 1].stack;
                 assert_eq!(leather.item, ITEM_LEATHER);
                 assert_eq!(leather.durability, 0);
                 assert!(
@@ -2487,7 +2499,7 @@ fn chicken_loot_drops_deterministic_zero_to_two_feathers() {
                 seen[0] = true;
             } else {
                 assert_eq!(drops.len(), prev_len + 1);
-                let stack = drops[prev_len].stack;
+                let stack = &drops[prev_len].stack;
                 prev_len = drops.len();
                 assert_eq!(stack.item, ITEM_FEATHER);
                 assert_eq!(stack.durability, 0);

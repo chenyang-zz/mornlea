@@ -58,9 +58,9 @@ pub use event::{
     FurnaceState, FurnaceStateParts, HostileDespawn, HostileDespawnParts, HostileKind,
     HostileSpawn, HostileSpawnParts, HostileSpawnRecord, HostileSpawnRecordParts, HostileState,
     HostileStateParts, HostileStateRecord, HostileStateRecordParts, InventoryState,
-    InventoryStateParts, ItemDrop, ItemDropParts, ItemDropRemoves, ItemDropRemovesParts,
-    ItemDropUpserts, ItemDropUpsertsParts, LocomotionState, LocomotionStateParts,
-    MAX_NO_JUMP_DELAY, MAX_RESIDENT_FALLING_BLOCKS, MAX_RESIDENT_PRIMED_TNT,
+    InventoryStateParts, ItemCooldown, ItemDrop, ItemDropParts, ItemDropRemoves,
+    ItemDropRemovesParts, ItemDropUpserts, ItemDropUpsertsParts, LocomotionState,
+    LocomotionStateParts, MAX_NO_JUMP_DELAY, MAX_RESIDENT_FALLING_BLOCKS, MAX_RESIDENT_PRIMED_TNT,
     MAX_RESIDENT_PROJECTILES, MAX_SPRINT_TRIGGER, MiningState, MiningStateParts, MotionState,
     MotionStateParts, PRIMED_TNT_BATCH_CAP, PassiveDespawn, PassiveDespawnParts,
     PassiveDespawnReason, PassiveDespawnRecord, PassiveKind, PassiveSpawn, PassiveSpawnParts,
@@ -88,9 +88,19 @@ pub use input::{
     PlayerControlParts, ResyncIntent, WORKBENCH_MENU_SLOTS, order_commands,
 };
 pub use items::{
-    ARMOR_SLOTS, FURNACE_SMELT_TICKS, ItemStack, MAX_ARMOR_POINTS, MAX_FURNACE_BURN_TICKS,
-    armor_slot_for_item, durability_max, fuel_burn_ticks, is_bed, is_furnace_fuel, is_log,
-    is_planks, is_repairable, is_smelting_product, is_wool, item_stack_limit, smelting_output,
+    ARMOR_SLOTS, ArmorTrim, COMPONENT_TAG_CONTAINER, COMPONENT_TAG_CUSTOM,
+    COMPONENT_TAG_CUSTOM_NAME, COMPONENT_TAG_DYED_COLOR, COMPONENT_TAG_ENCHANTMENTS,
+    COMPONENT_TAG_POTION_CONTENTS, COMPONENT_TAG_REPAIR_COST, COMPONENT_TAG_STORED_ENCHANTMENTS,
+    COMPONENT_TAG_TRIM, COMPONENT_TAG_USE_COOLDOWN, ComponentValue, CooldownGroup, CooldownWindow,
+    FURNACE_SMELT_TICKS, ITEM_HAS_COMPONENTS_BIT, ItemComponents, ItemCooldowns, ItemCustomName,
+    ItemStack, MAX_ACTIVE_COOLDOWNS, MAX_ARMOR_POINTS, MAX_CONTAINER_DEPTH, MAX_CONTAINER_ENTRIES,
+    MAX_COOLDOWN_TICKS, MAX_CUSTOM_COMPONENTS, MAX_CUSTOM_NAME_BYTES, MAX_CUSTOM_NAME_SCALARS,
+    MAX_CUSTOM_VALUE_BYTES, MAX_ENCHANTMENT_LEVEL, MAX_ENCHANTMENTS, MAX_FURNACE_BURN_TICKS,
+    MAX_POTION_EFFECTS, MAX_REPAIR_COST, MAX_RESOURCE_ID_BYTES, PotionContents, ResourceId,
+    RgbColor, StatusEffectInstance, UseCooldown, armor_slot_for_item, default_use_cooldown,
+    durability_max, effective_use_cooldown, effective_use_cooldown_parts, fuel_burn_ticks, is_bed,
+    is_furnace_fuel, is_log, is_planks, is_repairable, is_smelting_product, is_wool,
+    item_stack_limit, smelting_output,
 };
 pub use locations::{BlockPos, ChunkPos, ContainerKind, ContainerRef, DropId};
 pub use sections::{

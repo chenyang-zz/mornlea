@@ -250,7 +250,7 @@ fn native_crafting_move_precedes_complete_chest_state() {
     let (mut state, owner, _, _, expected) = opened(ContainerKind::Chest);
     stage(&mut state, |context| {
         let actor = ActorKey::Player(owner);
-        let mut record = *context.read().inventory(actor).unwrap();
+        let mut record = context.read().inventory(actor).unwrap().clone();
         record.slots[0] = storage(ITEM_DIRT, 1);
         context.preload_inventory(actor, record);
     });
@@ -371,8 +371,8 @@ fn out_of_range_close_uses_pose_eye_height_and_drops_carried_overflow() {
 
     stage(&mut state, |context| {
         let actor = ActorKey::Player(owner);
-        let mut inv = *context.read().inventory(actor).unwrap();
-        inv.slots = [storage(ITEM_DIRT, 64); 36];
+        let mut inv = context.read().inventory(actor).unwrap().clone();
+        inv.slots = std::array::from_fn(|_| storage(ITEM_DIRT, 64));
         inv.carried = storage(ITEM_STONE, 3);
         context.preload_inventory(actor, inv);
     });
@@ -398,7 +398,7 @@ fn out_of_range_close_uses_pose_eye_height_and_drops_carried_overflow() {
 
     assert_invalidated(&mut state, owner, other, reference);
     let actor = ActorKey::Player(owner);
-    let inv = state.residents().inventories[&actor];
+    let inv = &state.residents().inventories[&actor];
     assert_eq!(inv.carried, StorageStack::default());
     let drops = state.residents().drop_records();
     assert!(

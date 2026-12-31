@@ -94,6 +94,7 @@ fn stack(item: u16, count: u8) -> ItemStack {
         item,
         count,
         durability: domain::durability_max(item).unwrap_or(0),
+        components: None,
     }
 }
 
@@ -144,9 +145,15 @@ fn chunk_from_blocks(floor_y: Option<(i32, u16)>, blocks: &[(BlockPos, u16)]) ->
     Chunk {
         sections,
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        furnaces: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        chests: std::iter::repeat_with(|| Default::default())
+            .take(16)
+            .collect(),
     }
 }
 
@@ -184,7 +191,7 @@ fn player_actor(session: SessionKey, tag: u8, position: [f32; 3], look: LookAngl
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
-        armor: [ItemStack::default(); 4],
+        armor: std::array::from_fn(|_| ItemStack::default()),
     };
     ActorRecord::try_new(
         ActorKey::Player(session),
@@ -236,6 +243,7 @@ fn player_runtime(session: SessionKey) -> ActorRuntime {
             respawn: None,
             workbench: None,
         },
+        item_cooldowns: Default::default(),
     }
 }
 
@@ -285,12 +293,12 @@ fn commit_scene(
         ctx.preload_ready_chunk(ReadyChunk::try_new(key, 1, 1, chunk.clone()).expect("chunk"));
     }
     ctx.stage(RuleEffect::Environment(env)).expect("env");
-    for &(session, tag, pos, look, inv) in players {
-        ctx.stage(RuleEffect::Actor(player_actor(session, tag, pos, look)))
+    for (session, tag, pos, look, inv) in players {
+        ctx.stage(RuleEffect::Actor(player_actor(*session, *tag, *pos, *look)))
             .expect("actor");
-        ctx.stage(RuleEffect::Runtime(player_runtime(session)))
+        ctx.stage(RuleEffect::Runtime(player_runtime(*session)))
             .expect("runtime");
-        ctx.preload_inventory(ActorKey::Player(session), inv);
+        ctx.preload_inventory(ActorKey::Player(*session), inv.clone());
     }
     let residents = ctx.resident_snapshot();
     drop(ctx);
@@ -346,7 +354,7 @@ fn craft_grid(cells_3x3: [u16; 9], size: CraftingSize) -> Option<ItemStack> {
     })
     .expect("envelope");
     let _ = menu::admit_click(&mut ctx, &envelope);
-    let out = ctx.read().inventory(actor).expect("inv").slots[8];
+    let out = ctx.read().inventory(actor).expect("inv").slots[8].clone();
     (out.item != ITEM_NONE && out.count > 0).then_some(out)
 }
 
@@ -413,7 +421,7 @@ fn mine_block_drops(
     ctx.transaction().try_mine(resolved).expect("mine commits");
     ctx.read().drops(key)[before..]
         .iter()
-        .map(|d| d.stack)
+        .map(|d| d.stack.clone())
         .collect()
 }
 
@@ -1090,7 +1098,7 @@ fn luminous_crafting_recipes_and_give_commands_cover_all_new_items() {
             .expect("submit give");
     }
     state.advance_tick_full().expect("give tick");
-    let inv = state.residents().inventories[&ActorKey::Player(session)];
+    let inv = &state.residents().inventories[&ActorKey::Player(session)];
     for (slot, (_, expected_item)) in names.iter().enumerate() {
         assert_eq!(inv.slots[slot], stack(*expected_item, 2), "slot {slot}");
     }

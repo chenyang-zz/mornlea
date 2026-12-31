@@ -45,6 +45,7 @@ fn stack(item: u16, count: u8) -> ItemStack {
         item,
         count,
         durability: 0,
+        components: None,
     }
 }
 
@@ -98,7 +99,7 @@ fn player_body() -> PlayerSave {
         respawn_present: false,
         respawn_position: [0.0, 0.0, 0.0],
         respawn_dimension: 0,
-        armor: [ItemStack::default(); 4],
+        armor: std::array::from_fn(|_| ItemStack::default()),
     }
 }
 
@@ -152,13 +153,14 @@ fn hold_runtime(actor: ActorKey, saturation: f32, held: bool) -> ActorRuntime {
             respawn: None,
             workbench: None,
         },
+        item_cooldowns: Default::default(),
     }
 }
 
 fn inventory_with(slots: &[(u8, ItemStack)], selected: u8) -> InventoryRecord {
     let mut inventory = InventoryRecord::empty();
     for (index, item) in slots {
-        inventory.slots[usize::from(*index)] = *item;
+        inventory.slots[usize::from(*index)] = item.clone();
     }
     inventory.with_selected(slot(selected))
 }

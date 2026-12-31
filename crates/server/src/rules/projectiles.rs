@@ -310,24 +310,20 @@ fn try_pickup_arrow(
         .collect();
     candidates.sort_unstable_by_key(|(session, _, _)| *session);
     let arrow_pos = before.position.get();
-    let stack = ItemStack {
-        item: ITEM_ARROW,
-        count: 1,
-        durability: 0,
-    };
+    let stack = ItemStack::plain(ITEM_ARROW, 1, 0);
     for (session, feet, height) in candidates {
         if !combat::drop_in_pickup_area(arrow_pos, feet, height) {
             continue;
         }
         let actor = ActorKey::Player(session);
-        let Some(inventory) = view.inventory(actor).copied() else {
+        let Some(inventory) = view.inventory(actor).cloned() else {
             continue;
         };
-        let (slots, remainder) = add_stack(&inventory.slots, stack);
+        let (slots, remainder) = add_stack(&inventory.slots, stack.clone());
         if remainder.count != 0 || !can_repack(&slots, &inventory.crafting) {
             continue;
         }
-        let mut after = inventory;
+        let mut after = inventory.clone();
         after.slots = slots;
         let patch = InventoryPatch::try_new(actor, inventory, after).map_err(|_| {
             ServerError::Internal {

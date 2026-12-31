@@ -19,7 +19,7 @@ pub use falling_blocks::{
 };
 pub use inventory::{
     ChestState, ChestStateParts, ContainerClosed, CraftingSize, CraftingState, CraftingStateParts,
-    FurnaceState, FurnaceStateParts, InventoryState, InventoryStateParts,
+    FurnaceState, FurnaceStateParts, InventoryState, InventoryStateParts, ItemCooldown,
 };
 pub use locomotion::{
     LocomotionState, LocomotionStateParts, MAX_NO_JUMP_DELAY, MAX_SPRINT_TRIGGER, PlayerPose,
@@ -99,6 +99,7 @@ pub enum Event {
     PrimedTntSpawn(PrimedTntSpawn),
     PrimedTntState(PrimedTntState),
     PrimedTntDespawn(PrimedTntDespawn),
+    ItemCooldown(ItemCooldown),
 }
 
 /// Publication destination; `Session(0)` is admitted without runtime liveness checks.

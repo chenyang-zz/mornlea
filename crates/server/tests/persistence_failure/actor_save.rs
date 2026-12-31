@@ -34,7 +34,7 @@ fn value(tag: u8, revision: u64) -> SaveValue {
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
-        armor: [Default::default(); 4],
+        armor: std::array::from_fn(|_| Default::default()),
     })
 }
 fn changed(mut value: SaveValue, f: impl FnOnce(&mut PlayerSave)) -> SaveValue {

@@ -258,9 +258,9 @@ fn motion_scene(
 }
 
 fn chest_record(pos: BlockPos, contents: &[ItemStack]) -> ContainerRecord {
-    let mut slots = [ItemStack::default(); 27];
+    let mut slots = std::array::from_fn(|_| ItemStack::default());
     for (index, stack) in contents.iter().enumerate() {
-        slots[index] = *stack;
+        slots[index] = stack.clone();
     }
     ContainerRecord {
         reference: ContainerRef::try_new(
@@ -280,6 +280,7 @@ fn tool(item: u16, durability: u16) -> ItemStack {
         item,
         count: 1,
         durability,
+        components: None,
     }
 }
 
@@ -305,7 +306,7 @@ fn probe(context: &TickContext<'_>, actors: &[ActorKey], cells: &[BlockPos]) -> 
             .collect(),
         inventories: actors
             .iter()
-            .map(|key| (*key, view.inventory(*key).copied()))
+            .map(|key| (*key, view.inventory(*key).cloned()))
             .collect(),
         progress: actors
             .iter()
@@ -972,6 +973,7 @@ fn placement_settles_in_id_order_with_atomic_refusals() {
         item: ITEM_DIRT,
         count: 3,
         durability: 0,
+        components: None,
     };
     context.preload_inventory(ActorKey::Companion(first), first_inventory);
     let mut second_inventory = InventoryRecord::empty();
@@ -979,6 +981,7 @@ fn placement_settles_in_id_order_with_atomic_refusals() {
         item: ITEM_DIRT,
         count: 1,
         durability: 0,
+        components: None,
     };
     context.preload_inventory(ActorKey::Companion(second), second_inventory);
     let mut stale_inventory = InventoryRecord::empty();
@@ -986,6 +989,7 @@ fn placement_settles_in_id_order_with_atomic_refusals() {
         item: ITEM_DIRT,
         count: 1,
         durability: 0,
+        components: None,
     };
     context.preload_inventory(ActorKey::Companion(stale), stale_inventory);
     context.preload_inventory(ActorKey::Companion(empty_handed), InventoryRecord::empty());
@@ -1035,6 +1039,7 @@ fn placement_settles_in_id_order_with_atomic_refusals() {
             item: ITEM_DIRT,
             count: 2,
             durability: 0,
+            components: None,
         },
         "winner debits the first matching stack"
     );
@@ -1048,6 +1053,7 @@ fn placement_settles_in_id_order_with_atomic_refusals() {
             item: ITEM_DIRT,
             count: 1,
             durability: 0,
+            components: None,
         },
         "losing claim keeps its item"
     );
@@ -1187,6 +1193,7 @@ fn neutral_hold_release_and_container_atomic() {
             item: ITEM_DIRT,
             count: 64,
             durability: 0,
+            components: None,
         };
     }
     context.preload_inventory(hauler_key, full);
@@ -1197,11 +1204,13 @@ fn neutral_hold_release_and_container_atomic() {
                 item: ITEM_DIRT,
                 count: 3,
                 durability: 0,
+                components: None,
             },
             ItemStack {
                 item: ITEM_STONE,
                 count: 2,
                 durability: 0,
+                components: None,
             },
         ],
     ));
@@ -1226,7 +1235,7 @@ fn neutral_hold_release_and_container_atomic() {
     let saturated = context
         .read()
         .mining(hauler_key)
-        .copied()
+        .cloned()
         .expect("saturated progress");
     assert!(matches!(
         saturated.state,

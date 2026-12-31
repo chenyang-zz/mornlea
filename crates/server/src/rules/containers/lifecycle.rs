@@ -179,9 +179,9 @@ pub(super) fn checked_close(
     let mut was_workbench = false;
     let mut inventory_changed = false;
     let mut crafting_changed = false;
-    if let Some(before) = ctx.read().inventory(actor).copied() {
+    if let Some(before) = ctx.read().inventory(actor).cloned() {
         was_workbench = before.crafting_size == CraftingSize::Workbench;
-        let (after, overflow) = menu::clear_inventory_on_close(before, true);
+        let (after, overflow) = menu::clear_inventory_on_close(before.clone(), true);
         if after != before {
             inventory_changed = true;
             crafting_changed = after.crafting != before.crafting;

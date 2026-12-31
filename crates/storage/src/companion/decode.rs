@@ -340,20 +340,3 @@ fn decode_body(reader: &mut ByteReader<'_>) -> Result<CompanionBody, String> {
     validate_body(&body)?;
     Ok(body)
 }
-
-fn decode_stack(reader: &mut ByteReader<'_>) -> Result<ItemStack, String> {
-    let item = reader
-        .u16()
-        .map_err(|detail| format!("companion item: {detail}"))?;
-    let count = reader
-        .u8()
-        .map_err(|detail| format!("companion count: {detail}"))?;
-    let durability = reader
-        .u16()
-        .map_err(|detail| format!("companion durability: {detail}"))?;
-    Ok(ItemStack {
-        item,
-        count,
-        durability,
-    })
-}

@@ -94,7 +94,7 @@ fn player_body(position: [f32; 3]) -> PlayerSave {
         respawn_present: false,
         respawn_position: [0.0, 0.0, 0.0],
         respawn_dimension: 0,
-        armor: [ItemStack::default(); 4],
+        armor: std::array::from_fn(|_| ItemStack::default()),
     }
 }
 
@@ -286,6 +286,7 @@ fn motion_preserves_sibling_runtime() {
             hurt_cooldown: 17,
             burn_cooldown: 19,
             air_supply: 211,
+            item_cooldowns: Default::default(),
             fall_distance: 0.0,
             exhaustion: 1.25,
             saturation: 8.5,
@@ -336,7 +337,7 @@ fn motion_preserves_sibling_runtime() {
         context
             .stage(RuleEffect::Mining {
                 actor,
-                progress: Some(mining),
+                progress: Some(mining.clone()),
             })
             .unwrap();
         let mut expected_actor = context.read().actor(actor).unwrap().clone();
@@ -1250,6 +1251,7 @@ fn reset_motion_preserves_pose_and_all_sibling_runtime_lanes() {
         hurt_cooldown: 17,
         burn_cooldown: 19,
         air_supply: 211,
+        item_cooldowns: Default::default(),
         fall_distance: 0.0,
         exhaustion: 1.25,
         saturation: 8.5,

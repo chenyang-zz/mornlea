@@ -140,11 +140,11 @@ impl TryFrom<Event> for ServerPacket {
             }
             Event::InventoryState(state) => {
                 let mut hotbar = [ItemStack::EMPTY; crate::inventory_state::HOTBAR_SLOTS];
-                hotbar.copy_from_slice(state.hotbar());
+                hotbar.clone_from_slice(state.hotbar());
                 let mut backpack = [ItemStack::EMPTY; crate::inventory_state::BACKPACK_SLOTS];
-                backpack.copy_from_slice(state.backpack());
+                backpack.clone_from_slice(state.backpack());
                 let mut armor = [ItemStack::EMPTY; crate::inventory_state::ARMOR_SLOTS];
-                armor.copy_from_slice(state.armor());
+                armor.clone_from_slice(state.armor());
                 Ok(ServerPacket::InventoryState(InventoryState::new(
                     state.selected().get(),
                     hotbar,
@@ -164,6 +164,7 @@ impl TryFrom<Event> for ServerPacket {
                         item: drop.stack().item(),
                         count: drop.stack().count(),
                         durability: drop.stack().durability(),
+                        components: drop.stack().components_arc().cloned(),
                     })
                     .collect();
                 Ok(ServerPacket::ItemDropUpserts(ItemDropUpserts::new(
@@ -192,7 +193,7 @@ impl TryFrom<Event> for ServerPacket {
             )),
             Event::ChestState(state) => {
                 let mut items = [ItemStack::EMPTY; CHEST_SLOTS];
-                items.copy_from_slice(state.items());
+                items.clone_from_slice(state.items());
                 Ok(ServerPacket::ChestState(ChestState::new(
                     wire_container(&state.container()),
                     items,
@@ -407,6 +408,7 @@ impl TryFrom<Event> for ServerPacket {
             Event::PrimedTntSpawn(batch) => primed_tnt::primed_tnt_spawn_packet(batch),
             Event::PrimedTntState(batch) => primed_tnt::primed_tnt_state_packet(batch),
             Event::PrimedTntDespawn(batch) => primed_tnt::primed_tnt_despawn_packet(batch),
+            Event::ItemCooldown(cooldown) => item_cooldown_packet(cooldown),
         }
     }
 }

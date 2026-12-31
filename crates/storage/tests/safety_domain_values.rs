@@ -60,6 +60,7 @@ fn stack_ordinary_rules_and_armor_follow_domain() {
             item: 1,
             count: 64,
             durability: 0,
+            components: None,
         })
         .is_ok()
     );
@@ -68,6 +69,7 @@ fn stack_ordinary_rules_and_armor_follow_domain() {
             item: 1,
             count: 65,
             durability: 0,
+            components: None,
         }),
         Err(StorageError::Corrupt(_))
     ));
@@ -76,6 +78,7 @@ fn stack_ordinary_rules_and_armor_follow_domain() {
             item: storage::ITEM_ID_MAX,
             count: 1,
             durability: 0,
+            components: None,
         }),
         Err(StorageError::Corrupt(_))
     ));
@@ -85,6 +88,7 @@ fn stack_ordinary_rules_and_armor_follow_domain() {
                 item: 10,
                 count: 1,
                 durability,
+                components: None,
             }),
             Err(StorageError::Corrupt(_))
         ));
@@ -95,6 +99,7 @@ fn stack_ordinary_rules_and_armor_follow_domain() {
                 item: 10,
                 count: 1,
                 durability,
+                components: None,
             })
             .is_ok()
         );
@@ -104,6 +109,7 @@ fn stack_ordinary_rules_and_armor_follow_domain() {
             item: 1,
             count: 1,
             durability: 1,
+            components: None,
         }),
         Err(StorageError::Corrupt(_))
     ));
@@ -115,6 +121,7 @@ fn stack_ordinary_rules_and_armor_follow_domain() {
                     item,
                     count,
                     durability,
+                    components: None,
                 };
                 assert_eq!(
                     raw.is_valid(),
@@ -129,9 +136,10 @@ fn stack_ordinary_rules_and_armor_follow_domain() {
         item: 4242,
         count: 65,
         durability: 999,
+        components: None,
     };
     assert!(matches!(
-        storage::checked_item_stack(unregistered),
+        storage::checked_item_stack(unregistered.clone()),
         Err(StorageError::Corrupt(_))
     ));
     let player = canonical();
@@ -140,21 +148,25 @@ fn stack_ordinary_rules_and_armor_follow_domain() {
             item: domain::items::ITEM_IRON_HELMET,
             count: 1,
             durability: 165,
+            components: None,
         },
         ItemStack {
             item: domain::items::ITEM_IRON_CHESTPLATE,
             count: 1,
             durability: 240,
+            components: None,
         },
         ItemStack {
             item: domain::items::ITEM_IRON_LEGGINGS,
             count: 1,
             durability: 225,
+            components: None,
         },
         ItemStack {
             item: domain::items::ITEM_IRON_BOOTS,
             count: 1,
             durability: 195,
+            components: None,
         },
     ];
     let save = PlayerSave {
@@ -176,7 +188,7 @@ fn stack_ordinary_rules_and_armor_follow_domain() {
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
-        armor: valid_armor,
+        armor: valid_armor.clone(),
     };
     let encoded = encode_player(&save).expect("valid armor encodes");
     let round = decode_player(player, &encoded).expect("valid armor decodes");
@@ -191,6 +203,7 @@ fn stack_ordinary_rules_and_armor_follow_domain() {
                 item: domain::items::ITEM_IRON_CHESTPLATE,
                 count: 1,
                 durability: 100,
+                components: None,
             },
         ),
         (
@@ -200,6 +213,7 @@ fn stack_ordinary_rules_and_armor_follow_domain() {
                 item: domain::items::ITEM_STONE,
                 count: 1,
                 durability: 0,
+                components: None,
             },
         ),
         (
@@ -209,6 +223,7 @@ fn stack_ordinary_rules_and_armor_follow_domain() {
                 item: domain::items::ITEM_IRON_HELMET,
                 count: 2,
                 durability: 100,
+                components: None,
             },
         ),
         (
@@ -218,6 +233,7 @@ fn stack_ordinary_rules_and_armor_follow_domain() {
                 item: domain::items::ITEM_IRON_CHESTPLATE,
                 count: 1,
                 durability: 0,
+                components: None,
             },
         ),
         (
@@ -227,6 +243,7 @@ fn stack_ordinary_rules_and_armor_follow_domain() {
                 item: domain::items::ITEM_IRON_HELMET,
                 count: 1,
                 durability: 166,
+                components: None,
             },
         ),
     ];

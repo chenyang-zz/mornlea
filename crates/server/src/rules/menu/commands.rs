@@ -53,7 +53,7 @@ fn settle_click(
         else {
             return Ok(CommandDisposition::Refused(RejectReason::PlayerNotReady));
         };
-        let Some(before_inventory) = view.inventory(actor).copied() else {
+        let Some(before_inventory) = view.inventory(actor).cloned() else {
             return Ok(CommandDisposition::Refused(RejectReason::PlayerNotReady));
         };
         let before_drag = view.runtime(actor).and_then(|r| r.drag);
@@ -86,11 +86,15 @@ fn settle_click(
         (before_inventory, before_drag, stored_container)
     };
     let before_slots = stored_container.as_ref().map(|c| c.slots.clone());
-    let mut menu =
-        match MenuSession::new(click.target(), before_inventory, before_slots, before_drag) {
-            Ok(session) => session,
-            Err(reason) => return Ok(CommandDisposition::Refused(reason)),
-        };
+    let mut menu = match MenuSession::new(
+        click.target(),
+        before_inventory.clone(),
+        before_slots,
+        before_drag,
+    ) {
+        Ok(session) => session,
+        Err(reason) => return Ok(CommandDisposition::Refused(reason)),
+    };
     if let Err(reason) = menu.apply_action(click.action()) {
         return Ok(CommandDisposition::Refused(reason));
     }

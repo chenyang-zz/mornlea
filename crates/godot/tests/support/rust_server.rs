@@ -105,7 +105,9 @@ fn air_chunk() -> Chunk {
             24
         ],
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
         furnaces: vec![FurnaceSlot::default(); 32],
         chests: vec![ChestSlot::default(); 16],
     }
@@ -332,6 +334,7 @@ fn passive_runtime(id: PassiveId) -> ActorRuntime {
         bow: None,
         path: None,
         aux: ActorAux::Passive(server::contracts::PassiveAux::restored()),
+        item_cooldowns: Default::default(),
     }
 }
 
@@ -343,6 +346,7 @@ fn drop_record(slot: u8, age: u32, position: [f32; 3]) -> DropRecord {
             item: ITEM_COAL,
             count: 2,
             durability: 0,
+            components: None,
         },
         pickup_delay: 5,
         age,
@@ -354,6 +358,7 @@ fn storage(item: u16, count: u8) -> StorageStack {
         item,
         count,
         durability: 0,
+        components: None,
     }
 }
 
@@ -384,7 +389,7 @@ fn stored_player(
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
-        armor: [StorageStack::default(); 4],
+        armor: std::array::from_fn(|_| StorageStack::default()),
     };
     customize(&mut player);
     player
@@ -478,7 +483,7 @@ impl Server {
         chest_in_chunk(
             &mut front,
             BlockPos::new(0, 66, -1),
-            [StorageStack::default(); 27],
+            std::array::from_fn(|_| StorageStack::default()),
         );
         context.preload_ready_chunk(ReadyChunk::try_new(chunk_key(0, -1), 1, 1, front).unwrap());
         let mut home = ground_chunk();
@@ -853,6 +858,7 @@ fn contract_runtime(id: CompanionId) -> ActorRuntime {
             mining_target: None,
             completed_mine: None,
         },
+        item_cooldowns: Default::default(),
     }
 }
 

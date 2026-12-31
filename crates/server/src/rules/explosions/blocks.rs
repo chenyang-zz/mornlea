@@ -28,11 +28,7 @@ const FIRE_SALT: u64 = 0x4558_504c_4649_5245;
 const MERGE_STACK_CAP: u8 = 16;
 
 fn output_stack(item: u16, count: u8) -> ItemStack {
-    ItemStack {
-        item,
-        count,
-        durability: 0,
-    }
+    ItemStack::plain(item, count, 0)
 }
 
 fn block_center(pos: BlockPos) -> Option<FiniteVec3> {
@@ -190,9 +186,8 @@ fn add_or_append_stack(
         merged.push((
             pos,
             ItemStack {
-                item: stack.item,
                 count: take,
-                durability: stack.durability,
+                ..stack.clone()
             },
         ));
         stack.count -= take;
@@ -374,8 +369,8 @@ pub(super) fn interact_with_blocks(
                         spilled.extend(
                             slots
                                 .iter()
-                                .copied()
-                                .filter(|stack| stack.item != ITEM_NONE && stack.count > 0),
+                                .filter(|stack| stack.item != ITEM_NONE && stack.count > 0)
+                                .cloned(),
                         );
                         containers.push(CapturedContainer {
                             key: obs.key,

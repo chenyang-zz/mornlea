@@ -4,16 +4,16 @@ pub(crate) fn add_stack(
     slots: &[ItemStack; 36],
     source: ItemStack,
 ) -> ([ItemStack; 36], ItemStack) {
-    crate::rules::menu::transfer::insert_into_inventory(*slots, source)
+    crate::rules::menu::transfer::insert_into_inventory(slots.clone(), source)
 }
 
 pub(crate) fn can_repack(slots: &[ItemStack; 36], grid: &[ItemStack; CRAFTING_GRID_SLOTS]) -> bool {
-    let mut staged = *slots;
+    let mut staged = slots.clone();
     for stack in grid {
         if stack.item == ITEM_NONE {
             continue;
         }
-        let (next, leftover) = add_stack(&staged, *stack);
+        let (next, leftover) = add_stack(&staged, stack.clone());
         if leftover.count != 0 {
             return false;
         }

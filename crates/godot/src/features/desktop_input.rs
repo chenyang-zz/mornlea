@@ -260,8 +260,10 @@ impl MornleaDesktopInput {
                                 if usize::from(slot) < HOTBAR_SLOTS
                                     && inv.hotbar().len() == HOTBAR_SLOTS
                                 {
-                                    self.state
-                                        .observe_inventory(slot, inv.hotbar()[usize::from(slot)]);
+                                    self.state.observe_inventory(
+                                        slot,
+                                        inv.hotbar()[usize::from(slot)].clone(),
+                                    );
                                 }
                             } else {
                                 self.state.clear_inventory();

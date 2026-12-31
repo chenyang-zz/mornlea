@@ -93,7 +93,7 @@ fn player_body(position: [f32; 3]) -> PlayerSave {
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
-        armor: [ItemStack::default(); 4],
+        armor: std::array::from_fn(|_| ItemStack::default()),
     }
 }
 
@@ -183,6 +183,7 @@ fn stage_runtime(context: &mut TickContext<'_>, request: StageRuntimeRequest) {
                 respawn: None,
                 workbench: None,
             },
+            item_cooldowns: Default::default(),
         }))
         .expect("runtime");
 }
@@ -654,8 +655,9 @@ fn damage_interrupts_bow_without_inventory_or_projectile_effects() {
             item: 62,
             count: 1,
             durability: 100,
+            components: None,
         };
-        context.preload_inventory(actor, inv);
+        context.preload_inventory(actor, inv.clone());
         let projectiles = context.resident_snapshot().projectiles;
 
         provider::run(&mut context, call(phase, actor)).unwrap();
@@ -871,9 +873,15 @@ fn biome_temperature_freezes_in_snowy_plains_and_keeps_desert_warm_in_rain() {
             24
         ],
         biomes: storage::uniform_biome_sections(biome.get()),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        furnaces: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        chests: std::iter::repeat_with(|| Default::default())
+            .take(16)
+            .collect(),
     };
 
     let run_ticks = |biome: domain::BiomeId, y: f32, world_time: u64, season_offset: u32| {

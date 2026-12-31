@@ -12,27 +12,27 @@ use domain::{
     ForgetChunksParts, FurnaceState, FurnaceStateParts, HostileDespawn, HostileDespawnParts,
     HostileId, HostileKind, HostileSpawn, HostileSpawnParts, HostileSpawnRecord,
     HostileSpawnRecordParts, HostileState, HostileStateParts, HostileStateRecord,
-    HostileStateRecordParts, HotbarSlot, InventoryState, InventoryStateParts, ItemDrop,
-    ItemDropParts, ItemDropRemoves, ItemDropRemovesParts, ItemDropUpserts, ItemDropUpsertsParts,
-    ItemStack, LocomotionState, LookAngles, MiningState, MiningStateParts, MotionState,
-    MotionStateParts, PalettedSection, PassiveDespawn, PassiveDespawnParts, PassiveDespawnReason,
-    PassiveDespawnRecord, PassiveId, PassiveKind, PassiveSpawn, PassiveSpawnParts,
-    PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState, PassiveStateParts,
-    PassiveStateRecord, PassiveStateRecordParts, PlacementSuccess, PlayerId, PlayerState,
-    PlayerStateParts, PrimedTntDespawn, PrimedTntDespawnParts, PrimedTntId, PrimedTntSpawn,
-    PrimedTntSpawnParts, PrimedTntSpawnRecord, PrimedTntSpawnRecordParts, PrimedTntState,
-    PrimedTntStateParts, PrimedTntStateRecord, PrimedTntStateRecordParts, ProjectileDespawn,
-    ProjectileDespawnParts, ProjectileId, ProjectileKind, ProjectileSpawn, ProjectileSpawnParts,
-    ProjectileSpawnRecord, ProjectileSpawnRecordParts, ProjectileState, ProjectileStateParts,
-    ProjectileStateRecord, ProjectileStateRecordParts, RejectReason, RemotePlayerDespawn,
-    RemotePlayerSpawn, RemotePlayerSpawnParts, RemotePlayerState, RemotePlayerStateParts,
-    RemotePlayerStates, RemotePlayerStatesParts, RoutedEvent, Season, SurvivalState,
-    SurvivalStateParts, Weather, WorldState, WorldStateParts, uniform_biome_column,
+    HostileStateRecordParts, HotbarSlot, InventoryState, InventoryStateParts, ItemCooldown,
+    ItemDrop, ItemDropParts, ItemDropRemoves, ItemDropRemovesParts, ItemDropUpserts,
+    ItemDropUpsertsParts, ItemStack, LocomotionState, LookAngles, MiningState, MiningStateParts,
+    MotionState, MotionStateParts, PalettedSection, PassiveDespawn, PassiveDespawnParts,
+    PassiveDespawnReason, PassiveDespawnRecord, PassiveId, PassiveKind, PassiveSpawn,
+    PassiveSpawnParts, PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState,
+    PassiveStateParts, PassiveStateRecord, PassiveStateRecordParts, PlacementSuccess, PlayerId,
+    PlayerState, PlayerStateParts, PrimedTntDespawn, PrimedTntDespawnParts, PrimedTntId,
+    PrimedTntSpawn, PrimedTntSpawnParts, PrimedTntSpawnRecord, PrimedTntSpawnRecordParts,
+    PrimedTntState, PrimedTntStateParts, PrimedTntStateRecord, PrimedTntStateRecordParts,
+    ProjectileDespawn, ProjectileDespawnParts, ProjectileId, ProjectileKind, ProjectileSpawn,
+    ProjectileSpawnParts, ProjectileSpawnRecord, ProjectileSpawnRecordParts, ProjectileState,
+    ProjectileStateParts, ProjectileStateRecord, ProjectileStateRecordParts, RejectReason,
+    RemotePlayerDespawn, RemotePlayerSpawn, RemotePlayerSpawnParts, RemotePlayerState,
+    RemotePlayerStateParts, RemotePlayerStates, RemotePlayerStatesParts, RoutedEvent, Season,
+    SurvivalState, SurvivalStateParts, Weather, WorldState, WorldStateParts, uniform_biome_column,
 };
 
 const CHUNK_SECTIONS: usize = 24;
 
-const EXPECTED_VARIANT_NAMES: [&str; 36] = [
+const EXPECTED_VARIANT_NAMES: [&str; 37] = [
     "ChunkSnapshot",
     "BlockChanges",
     "ForgetChunks",
@@ -69,6 +69,7 @@ const EXPECTED_VARIANT_NAMES: [&str; 36] = [
     "PrimedTntSpawn",
     "PrimedTntState",
     "PrimedTntDespawn",
+    "ItemCooldown",
 ];
 
 fn player_id() -> PlayerId {
@@ -585,6 +586,9 @@ fn all_variants() -> Vec<Event> {
         Event::PrimedTntSpawn(primed_tnt_spawn()),
         Event::PrimedTntState(primed_tnt_state()),
         Event::PrimedTntDespawn(primed_tnt_despawn()),
+        Event::ItemCooldown(ItemCooldown::clear(
+            domain::CooldownGroup::try_item(1).expect("stone is registered"),
+        )),
     ]
 }
 
@@ -626,6 +630,7 @@ fn variant_name(event: &Event) -> &'static str {
         Event::PrimedTntSpawn(_) => "PrimedTntSpawn",
         Event::PrimedTntState(_) => "PrimedTntState",
         Event::PrimedTntDespawn(_) => "PrimedTntDespawn",
+        Event::ItemCooldown(_) => "ItemCooldown",
     }
 }
 
@@ -651,12 +656,12 @@ fn domain_public_api_has_no_digest_observation_exports() {
 }
 
 #[test]
-fn event_surface_constructs_exactly_36_semantic_variants() {
+fn event_surface_constructs_exactly_37_semantic_variants() {
     let events = all_variants();
     assert_eq!(
         events.len(),
         EXPECTED_VARIANT_NAMES.len(),
-        "the surface is exactly the thirty-six declared variants"
+        "the surface is exactly the thirty-seven declared variants"
     );
     let names: Vec<&'static str> = events.iter().map(variant_name).collect();
     assert_eq!(
@@ -664,7 +669,7 @@ fn event_surface_constructs_exactly_36_semantic_variants() {
         "every variant constructs and names itself in the declared order"
     );
     let unique: std::collections::BTreeSet<&'static str> = names.iter().copied().collect();
-    assert_eq!(unique.len(), 36, "every variant name is unique");
+    assert_eq!(unique.len(), 37, "every variant name is unique");
 }
 
 #[test]

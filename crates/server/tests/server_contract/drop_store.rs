@@ -28,8 +28,12 @@ fn chunk() -> Chunk {
         ],
         biomes: storage::uniform_biome_sections(0),
         drops: vec![DropSlot::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        furnaces: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        chests: std::iter::repeat_with(|| Default::default())
+            .take(16)
+            .collect(),
     }
 }
 fn state() -> AuthorityState {
@@ -58,6 +62,7 @@ fn stack(item: u16, count: u8) -> ItemStack {
         item,
         count,
         durability: 0,
+        components: None,
     }
 }
 fn batch(stacks: Vec<ItemStack>, delay: u8) -> DropBatch {

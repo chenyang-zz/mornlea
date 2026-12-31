@@ -168,32 +168,32 @@ impl MenuSession {
     pub(crate) fn get(&self, slot: usize) -> ItemStack {
         match self.role(slot) {
             Some(SlotRole::CraftResult) => self.current_craft_output().unwrap_or_default(),
-            Some(SlotRole::CraftInput(i)) => self.inventory.crafting[i],
-            Some(SlotRole::Armor(i)) => self.inventory.armor[i],
-            Some(SlotRole::Pack(i)) => self.inventory.slots[i],
+            Some(SlotRole::CraftInput(i)) => self.inventory.crafting[i].clone(),
+            Some(SlotRole::Armor(i)) => self.inventory.armor[i].clone(),
+            Some(SlotRole::Pack(i)) => self.inventory.slots[i].clone(),
             Some(SlotRole::Chest(i)) => match &self.container {
-                Some(ContainerSlots::Chest(cells)) => cells[i],
-                _ => ItemStack::default(),
+                Some(ContainerSlots::Chest(cells)) => cells[i].clone(),
+                _ => ItemStack::EMPTY,
             },
             Some(SlotRole::FurnaceInput) => match &self.container {
-                Some(ContainerSlots::Furnace { slots, .. }) => slots[0],
-                _ => ItemStack::default(),
+                Some(ContainerSlots::Furnace { slots, .. }) => slots[0].clone(),
+                _ => ItemStack::EMPTY,
             },
             Some(SlotRole::FurnaceFuel) => match &self.container {
-                Some(ContainerSlots::Furnace { slots, .. }) => slots[1],
-                _ => ItemStack::default(),
+                Some(ContainerSlots::Furnace { slots, .. }) => slots[1].clone(),
+                _ => ItemStack::EMPTY,
             },
             Some(SlotRole::FurnaceOutput) => match &self.container {
-                Some(ContainerSlots::Furnace { slots, .. }) => slots[2],
-                _ => ItemStack::default(),
+                Some(ContainerSlots::Furnace { slots, .. }) => slots[2].clone(),
+                _ => ItemStack::EMPTY,
             },
-            None => ItemStack::default(),
+            None => ItemStack::EMPTY,
         }
     }
 
     pub(crate) fn set(&mut self, slot: usize, stack: ItemStack) {
         let normalized = if stack.item == ITEM_NONE || stack.count == 0 {
-            ItemStack::default()
+            ItemStack::EMPTY
         } else {
             stack
         };
@@ -214,6 +214,7 @@ impl MenuSession {
                 {
                     if slots[0].item != normalized.item
                         || slots[0].durability != normalized.durability
+                        || !slots[0].same_components(&normalized)
                     {
                         *progress = 0;
                     }
@@ -233,7 +234,7 @@ impl MenuSession {
         }
     }
 
-    pub(crate) fn may_place(&self, slot: usize, stack: ItemStack) -> bool {
+    pub(crate) fn may_place(&self, slot: usize, stack: &ItemStack) -> bool {
         if stack.item == ITEM_NONE || stack.count == 0 || !stack.is_valid() {
             return false;
         }
@@ -254,7 +255,7 @@ impl MenuSession {
         }
     }
 
-    pub(crate) fn slot_max(&self, slot: usize, stack: ItemStack) -> u8 {
+    pub(crate) fn slot_max(&self, slot: usize, stack: &ItemStack) -> u8 {
         let item_max = item_stack_limit(stack.item).unwrap_or(0);
         match self.role(slot) {
             Some(SlotRole::Armor(_)) => item_max.min(1),
@@ -263,10 +264,10 @@ impl MenuSession {
         }
     }
 
-    pub(crate) fn quick_replace(&self, slot: usize, stack: ItemStack) -> bool {
+    pub(crate) fn quick_replace(&self, slot: usize, stack: &ItemStack) -> bool {
         let existing = self.get(slot);
         existing.item == ITEM_NONE
-            || (same_stack_kind(existing, stack) && existing.count <= self.slot_max(slot, stack))
+            || (same_stack_kind(&existing, stack) && existing.count <= self.slot_max(slot, stack))
     }
 
     pub(crate) fn can_drag_to(&self, slot: usize) -> bool {
@@ -308,13 +309,13 @@ impl MenuSession {
     }
 }
 
-pub(crate) fn same_stack_kind(a: ItemStack, b: ItemStack) -> bool {
-    a.item != ITEM_NONE && a.item == b.item && a.durability == b.durability
+pub(crate) fn same_stack_kind(a: &ItemStack, b: &ItemStack) -> bool {
+    a.same_stack_kind(b)
 }
 
 pub(crate) fn tidy_stack(stack: ItemStack) -> ItemStack {
     if stack.item == ITEM_NONE || stack.count == 0 {
-        ItemStack::default()
+        ItemStack::EMPTY
     } else {
         stack
     }
@@ -323,16 +324,15 @@ pub(crate) fn tidy_stack(stack: ItemStack) -> ItemStack {
 pub(crate) fn split_stack(stack: &mut ItemStack, amount: u8) -> ItemStack {
     let take = amount.min(stack.count);
     if take == 0 || stack.item == ITEM_NONE {
-        return ItemStack::default();
+        return ItemStack::EMPTY;
     }
     let taken = ItemStack {
-        item: stack.item,
         count: take,
-        durability: stack.durability,
+        ..stack.clone()
     };
     stack.count -= take;
     if stack.count == 0 {
-        *stack = ItemStack::default();
+        *stack = ItemStack::EMPTY;
     }
     taken
 }
